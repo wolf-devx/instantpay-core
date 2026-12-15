@@ -1,0 +1,27 @@
+# ==========================================
+# Configuração para Profile Docker
+# ==========================================
+
+spring:
+  config:
+    activate:
+      on-profile: docker
+
+  datasource:
+    url: jdbc:postgresql://postgres:5432/instantpay
+    hikari:
+      maximum-pool-size: 30
+
+  data:
+    redis:
+      host: redis
+
+  rabbitmq:
+    host: rabbitmq
+
+  mail:
+    host: mailhog
+
+app:
+  antifraud:
+    base-url: http://wiremock:8080

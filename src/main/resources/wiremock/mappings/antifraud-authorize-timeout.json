@@ -1,0 +1,29 @@
+{
+  "request": {
+    "method": "POST",
+    "urlPath": "/api/v1/authorize",
+    "bodyPatterns": [
+      {
+        "matchesJsonPath": "$.payerDocument",
+        "value": "TIMEOUT_TEST"
+      }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "fixedDelayMilliseconds": 5000,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "authorized": true,
+      "transactionId": "{{randomUUID}}",
+      "reason": "APPROVED_AFTER_DELAY",
+      "riskScore": 15,
+      "timestamp": "{{now format='yyyy-MM-dd'T'HH:mm:ss.SSSXXX'}}"
+    },
+    "transformers": ["response-template"]
+  },
+  "priority": 1,
+  "name": "antifraud-authorize-timeout-simulation"
+}

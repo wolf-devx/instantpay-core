@@ -1,0 +1,49 @@
+# ==========================================
+# Configuração para Testes (Testcontainers)
+# ==========================================
+
+spring:
+  config:
+    activate:
+      on-profile: test
+
+  datasource:
+    url: jdbc:tc:postgresql:16:///instantpay
+    username: test
+    password: test
+    hikari:
+      maximum-pool-size: 5
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+
+  data:
+    redis:
+      host: localhost
+      port: 6379
+
+  rabbitmq:
+    host: localhost
+    port: 5672
+    virtual-host: /
+    username: guest
+    password: guest
+
+  mail:
+    host: localhost
+    port: 1025
+
+  flyway:
+    enabled: true
+
+app:
+  antifraud:
+    base-url: http://localhost:8089
+    timeout-ms: 1000
+  jwt:
+    private-key-path: keys/private.pem
+    public-key-path: keys/public.pem
+  idempotency:
+    ttl-hours: 1

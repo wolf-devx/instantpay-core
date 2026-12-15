@@ -1,0 +1,392 @@
+# ==========================================
+# InstantPay Core - Configuração Principal
+# ==========================================
+
+spring:
+  application:
+    name: instantpay-core
+
+  # ==========================================
+  # Profiles
+  # ==========================================
+  profiles:
+    active: ${SPRING_PROFILES_ACTIVE:local}
+    groups:
+      docker: "docker,database,messaging,cache,security,docs"
+      local: "local,database,messaging,cache,security,docs"
+      test: "test,database,messaging,cache,security"
+
+  # ==========================================
+  # Database - PostgreSQL + Flyway
+  # ==========================================
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/instantpay}
+    username: ${SPRING_DATASOURCE_USERNAME:instantpay}
+    password: ${SPRING_DATASOURCE_PASSWORD:instantpay}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: 20
+      minimum-idle: 5
+      idle-timeout: 300000
+      max-lifetime: 1200000
+      connection-timeout: 20000
+      pool-name: InstantPayHikariPool
+      leak-detection-threshold: 60000
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+        use_sql_comments: true
+        jdbc:
+          time_zone: America/Sao_Paulo
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+    baseline-on-migrate: true
+    validate-on-migrate: true
+    out-of-order: false
+
+  # ==========================================
+  # Redis - Cache e Idempotência
+  # ==========================================
+  data:
+    redis:
+      host: ${SPRING_DATA_REDIS_HOST:localhost}
+      port: ${SPRING_DATA_REDIS_PORT:6379}
+      password: ${SPRING_DATA_REDIS_PASSWORD:}
+      database: 0
+      timeout: 2000ms
+      lettuce:
+        pool:
+          max-active: 20
+          max-idle: 10
+          min-idle: 5
+          max-wait: 2000ms
+        shutdown-timeout: 100ms
+
+  # ==========================================
+  # RabbitMQ - Mensageria
+  # ==========================================
+  rabbitmq:
+    host: ${SPRING_RABBITMQ_HOST:localhost}
+    port: ${SPRING_RABBITMQ_PORT:5672}
+    username: ${SPRING_RABBITMQ_USERNAME:instantpay}
+    password: ${SPRING_RABBITMQ_PASSWORD:instantpay}
+    virtual-host: ${SPRING_RABBITMQ_VIRTUAL_HOST:instantpay}
+    connection-timeout: 10000ms
+    listener:
+      simple:
+        concurrency: 3
+        max-concurrency: 10
+        prefetch: 10
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          initial-interval: 5000ms
+          multiplier: 2.0
+          max-interval: 60000ms
+          max-attempts: 3
+
+  # ==========================================
+  # Mail - MailHog
+  # ==========================================
+  mail:
+    host: ${SPRING_MAIL_HOST:localhost}
+    port: ${SPRING_MAIL_PORT:1025}
+    username: ${SPRING_MAIL_USERNAME:}
+    password: ${SPRING_MAIL_PASSWORD:}
+    properties:
+      mail:
+        smtp:
+          auth: false
+          starttls:
+            enable: false
+          connectiontimeout: 5000
+          timeout: 5000
+          writetimeout: 5000
+
+  # ==========================================
+  # Cache Configuration
+  # ==========================================
+  cache:
+    type: redis
+    redis:
+      time-to-live: 86400000 # 24h
+      key-prefix: "instantpay:"
+      use-key-prefix: true
+      cache-null-values: false
+
+  # ==========================================
+  # Servlet / Web
+  # ==========================================
+  servlet:
+    multipart:
+      enabled: true
+      max-file-size: 10MB
+      max-request-size: 10MB
+
+  # ==========================================
+  # Jackson
+  # ==========================================
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+      indent-output: true
+    deserialization:
+      fail-on-unknown-properties: true
+      adjust-dates-to-context-time-zone: true
+    default-property-inclusion: non_null
+    time-zone: America/Sao_Paulo
+    locale: pt_BR
+
+# ==========================================
+# Server
+# ==========================================
+server:
+  port: 8080
+  servlet:
+    context-path: /api
+    encoding:
+      charset: UTF-8
+      force: true
+      force-request: true
+      force-response: true
+  compression:
+    enabled: true
+    mime-types: application/json,application/xml,text/html,text/xml,text/plain
+    min-response-size: 1024
+  error:
+    include-message: always
+    include-binding-errors: always
+    include-stacktrace: on_param
+
+# ==========================================
+# Actuator & Observabilidade
+# ==========================================
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus,loggers,heapdump,threaddump,mappings,scheduledtasks,caches
+      base-path: /actuator
+  endpoint:
+    health:
+      show-details: always
+      probes:
+        enabled: true
+    prometheus:
+      enabled: true
+  health:
+    db:
+      enabled: true
+    redis:
+      enabled: true
+    rabbit:
+      enabled: true
+    diskspace:
+      enabled: true
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    export:
+      prometheus:
+        enabled: true
+        step: 30s
+  info:
+    env:
+      enabled: true
+    java:
+      enabled: true
+    os:
+      enabled: true
+
+# ==========================================
+# SpringDoc OpenAPI (Swagger UI)
+# ==========================================
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+    enabled: true
+  swagger-ui:
+    path: /swagger-ui.html
+    enabled: true
+    operations-sorter: method
+    tags-sorter: alpha
+    try-it-out-enabled: true
+    filter: true
+    display-request-duration: true
+  packages-to-scan: com.instantpay.core.presentation.controller
+  paths-to-match: /api/v1/**
+  default-produces-media-type: application/json
+  default-consumes-media-type: application/json
+  version: 1.0.0
+  title: InstantPay Core API
+  description: |
+    Motor de Processamento de Pagamentos e Carteira Digital (estilo Pix)
+    
+    ## Autenticação
+    Todos os endpoints (exceto cadastro, login e Swagger) requerem token JWT no header:
+    ```
+    Authorization: Bearer <token>
+    ```
+    
+    ## Idempotência
+    Endpoints de transferência exigem header `Idempotency-Key` (UUID v4).
+    
+    ## Códigos de Erro (RFC 7807)
+    Erros seguem o padrão Problem Details for HTTP APIs.
+  contact:
+    name: InstantPay Team
+    email: dev@instantpay.example
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+
+# ==========================================
+# Logging - Estruturado com Correlation ID
+# ==========================================
+logging:
+  level:
+    com.instantpay.core: DEBUG
+    org.springframework.web: INFO
+    org.hibernate.SQL: DEBUG
+    org.hibernate.type.descriptor.sql.BasicBinder: TRACE
+    org.flywaydb: INFO
+    io.lettuce.core: WARN
+  pattern:
+    console: "%clr(%d{yyyy-MM-dd HH:mm:ss.SSS}){faint} %clr(${LOG_LEVEL_PATTERN:-%5p}) %clr(${PID:- }){magenta} %clr(---){faint} %clr([%15.15t]){faint} %clr(%-40.40logger{39}){cyan} %clr(:){faint} %m%n%wEx"
+    file: "%d{yyyy-MM-dd HH:mm:ss.SSS} ${LOG_LEVEL_PATTERN:-%5p} ${PID:-} --- [%15.15t] %-40.40logger{39} : %m%n%wEx"
+  structured:
+    format:
+      console: json
+      file: json
+  logback:
+    rollingpolicy:
+      max-file-size: 100MB
+      max-history: 30
+      total-size-cap: 1GB
+
+# ==========================================
+# Configurações Customizadas da Aplicação
+# ==========================================
+app:
+  # Antifraude (WireMock)
+  antifraud:
+    base-url: ${APP_ANTIFRAUD_BASE_URL:http://localhost:8089}
+    timeout-ms: ${APP_ANTIFRAUD_TIMEOUT_MS:2000}
+    endpoint: /api/v1/authorize
+    circuit-breaker:
+      register-health-indicator: true
+      sliding-window-size: 10
+      minimum-number-of-calls: 5
+      permitted-number-of-calls-in-half-open-state: 3
+      automatic-transition-from-open-to-half-open-enabled: true
+      wait-duration-in-open-state: 30000
+      failure-rate-threshold: 50
+      slow-call-rate-threshold: 100
+      slow-call-duration-threshold: 5000ms
+
+  # JWT Security
+  jwt:
+    private-key-path: ${APP_JWT_PRIVATE_KEY_PATH:keys/private.pem}
+    public-key-path: ${APP_JWT_PUBLIC_KEY_PATH:keys/public.pem}
+    issuer: instantpay-core
+    audience: instantpay-client
+    access-token-expiration-minutes: 60
+    refresh-token-expiration-days: 30
+
+  # Idempotência
+  idempotency:
+    header-name: Idempotency-Key
+    ttl-hours: 24
+    key-prefix: "idem:"
+
+  # Transfer Limits
+  transfer:
+    max-amount: 100000.00
+    min-amount: 0.01
+    merchant-can-send: false
+
+  # Antifraude
+  antifraud:
+    base-url: ${APP_ANTIFRAUD_BASE_URL:http://localhost:8089}
+    timeout-ms: ${APP_ANTIFRAUD_TIMEOUT_MS:2000}
+    endpoint: /api/v1/authorize
+    circuit-breaker:
+      register-health-indicator: true
+      sliding-window-size: 10
+      minimum-number-of-calls: 5
+      permitted-number-of-calls-in-half-open-state: 3
+      automatic-transition-from-open-to-half-open-enabled: true
+      wait-duration-in-open-state: 30000
+      failure-rate-threshold: 50
+      slow-call-rate-threshold: 100
+      slow-call-duration-threshold: 5000ms
+
+  # Email
+  email:
+    from: noreply@instantpay.local
+    base-url: http://localhost:8080
+    templates-path: classpath:mail-templates/
+
+# ==========================================
+# Resilience4j - Circuit Breaker, Retry, Rate Limiter
+# ==========================================
+resilience4j:
+  circuitbreaker:
+    instances:
+      antifraud:
+        registerHealthIndicator: true
+        slidingWindowSize: 10
+        minimumNumberOfCalls: 5
+        permittedNumberOfCallsInHalfOpenState: 3
+        automaticTransitionFromOpenToHalfOpenEnabled: true
+        waitDurationInOpenState: 30s
+        failureRateThreshold: 50
+        slowCallRateThreshold: 100
+        slowCallDurationThreshold: 5s
+        recordExceptions:
+          - java.io.IOException
+          - java.util.concurrent.TimeoutException
+          - org.springframework.web.client.ResourceAccessException
+  retry:
+    instances:
+      antifraud:
+        maxAttempts: 3
+        waitDuration: 500ms
+        enableExponentialBackoff: true
+        exponentialBackoffMultiplier: 2
+        maxWaitDuration: 5s
+        retryExceptions:
+          - java.io.IOException
+          - java.util.concurrent.TimeoutException
+          - org.springframework.web.client.ResourceAccessException
+      notification:
+        maxAttempts: 5
+        waitDuration: 2s
+        enableExponentialBackoff: true
+        exponentialBackoffMultiplier: 2
+        maxWaitDuration: 60s
+        retryExceptions:
+          - jakarta.mail.MessagingException
+          - org.springframework.mail.MailException
+  ratelimiter:
+    instances:
+      transfer:
+        limitForPeriod: 100
+        limitRefreshPeriod: 60s
+        timeoutDuration: 1s
+
+# ==========================================
+# Virtual Threads (Java 21+)
+# ==========================================
+spring:
+  threads:
+    virtual:
+      enabled: true

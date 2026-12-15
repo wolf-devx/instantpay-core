@@ -1,0 +1,112 @@
+# ==========================================
+# InstantPay Core - .gitignore
+# ==========================================
+
+# Compiled class files
+*.class
+target/
+
+# Maven
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+pom.xml.next
+release.properties
+dependency-reduced-pom.xml
+buildNumber.properties
+.mvn/timing.properties
+.mvn/wrapper/maven-wrapper.jar
+
+# IDE - IntelliJ IDEA
+.idea/
+*.iml
+*.iws
+*.ipr
+out/
+*.idea/
+
+# IDE - VS Code
+.vscode/
+*.code-workspace
+
+# IDE - Eclipse
+.classpath
+.project
+.settings/
+bin/
+*.launch
+
+# OS
+.DS_Store
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# Logs
+logs/
+*.log
+*.log.*
+*.gz
+
+# Docker
+docker-compose.override.yml
+.docker/
+
+# Environment files (NUNCA commitar secrets reais)
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+*.crt
+*.p12
+*.jks
+keys/
+
+# Test reports
+target/surefire-reports/
+target/failsafe-reports/
+target/site/
+target/jacoco/
+
+# Coverage
+.jacoco/
+coverage/
+
+# SpotBugs/Checkstyle
+spotbugsXml.xml
+checkstyle-result.xml
+
+# Temporary files
+*.tmp
+*.temp
+*.bak
+*.swp
+*~
+
+# Node (se houver frontend)
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# Terraform (se usado)
+*.tfstate
+*.tfstate.*
+.terraform/
+
+# Kubernetes
+*.kubeconfig
+kubeconfig
+
+# Misc
+*.orig
+*.rej
+.nyc_output/
+.vercel
+.netlify

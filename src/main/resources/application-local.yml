@@ -1,0 +1,36 @@
+# ==========================================
+# Configuração para Profile Local (Desenvolvimento)
+# ==========================================
+
+spring:
+  config:
+    activate:
+      on-profile: local
+
+  datasource:
+    url: jdbc:postgresql://localhost:5432/instantpay
+    hikari:
+      maximum-pool-size: 10
+
+  jpa:
+    show-sql: true
+    properties:
+      hibernate:
+        format_sql: true
+
+  data:
+    redis:
+      host: localhost
+
+  rabbitmq:
+    host: localhost
+
+  mail:
+    host: localhost
+
+app:
+  antifraud:
+    base-url: http://localhost:8089
+  jwt:
+    private-key-path: keys/private.pem
+    public-key-path: keys/public.pem

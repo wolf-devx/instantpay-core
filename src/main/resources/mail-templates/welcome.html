@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Bem-vindo ao InstantPay</title>
+</head>
+<body style="font-family: Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
+    <div style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); padding: 30px; border-radius: 10px 10px 0 0; text-align: center;">
+        <h1 style="color: white; margin: 0; font-size: 28px;">InstantPay</h1>
+        <p style="color: rgba(255,255,255,0.9); margin: 10px 0 0;">Sua Carteira Digital</p>
+    </div>
+    
+    <div style="background: #f9f9f9; padding: 30px; border-radius: 0 0 10px 10px; border: 1px solid #eee;">
+        <h2 style="color: #333; margin-top: 0;">Olá, {{fullName}}!</h2>
+        
+        <p>Bem-vindo ao <strong>InstantPay</strong>! Sua conta foi criada com sucesso e sua carteira digital está pronta para uso.</p>
+        
+        <div style="background: white; padding: 20px; border-radius: 8px; border-left: 4px solid #667eea; margin: 20px 0;">
+            <h3 style="margin-top: 0; color: #667eea;">Detalhes da sua conta</h3>
+            <table style="width: 100%; border-collapse: collapse;">
+                <tr>
+                    <td style="padding: 8px 0; color: #666;">Tipo</td>
+                    <td style="padding: 8px 0; font-weight: bold;">{{userType}}</td>
+                </tr>
+                <tr>
+                    <td style="padding: 8px 0; color: #666;">Documento</td>
+                    <td style="padding: 8px 0; font-family: monospace;">{{maskedDocument}}</td>
+                </tr>
+                <tr>
+                    <td style="padding: 8px 0; color: #666;">E-mail</td>
+                    <td style="padding: 8px 0;">{{email}}</td>
+                </tr>
+                <tr>
+                    <td style="padding: 8px 0; color: #666;">ID da Carteira</td>
+                    <td style="padding: 8px 0; font-family: monospace; font-size: 12px;">{{walletId}}</td>
+                </tr>
+            </table>
+        </div>
+        
+        <p>Agora você pode:</p>
+        <ul>
+            <li>💰 Fazer depósitos na sua carteira</li>
+            <li>🚀 Enviar transferências instantâneas (se for COMMON)</li>
+            <li>📥 Receber pagamentos de qualquer usuário</li>
+            <li>📊 Acompanhar seu histórico de transações</li>
+        </u>
+        
+        <div style="text-align: center; margin: 30px 0;">
+            <a href="{{baseUrl}}" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%); color: white; padding: 14px 28px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;">Acessar InstantPay</a>
+        </div>
+        
+        <hr style="border: none; border-top: 1px solid #eee; margin: 30px 0;">
+        
+        <p style="color: #999; font-size: 12px; text-align: center;">
+            Se você não criou esta conta, por favor ignore este e-mail.<br>
+            &copy; 2024 InstantPay. Todos os direitos reservados.
+        </p>
+    </div>
+</body>
+</html>

@@ -1,0 +1,30 @@
+{
+  "request": {
+    "method": "POST",
+    "urlPath": "/api/v1/authorize",
+    "bodyPatterns": [
+      {
+        "matchesJsonPath": "$.amount",
+        "value": {
+          "matches": "^([0-9]{1,4}|10000)(\\.[0-9]{1,2})?$"
+        }
+      }
+    ]
+  },
+  "response": {
+    "status": 200,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "authorized": true,
+      "transactionId": "{{randomUUID}}",
+      "reason": "APPROVED",
+      "riskScore": "{{randomValue 10 30}}",
+      "timestamp": "{{now format='yyyy-MM-dd'T'HH:mm:ss.SSSXXX'}}"
+    },
+    "transformers": ["response-template"]
+  },
+  "priority": 10,
+  "name": "antifraud-authorize-approved"
+}

@@ -1,0 +1,277 @@
+package com.instantpay.core.application.service;
+
+import com.instantpay.core.application.port.in.CreateUserUseCase;
+import com.instantpay.core.application.port.out.EventPublisherPort;
+import com.instantpay.core.domain.event.UserCreatedEvent;
+import com.instantpay.core.domain.exception.InvalidDocumentException;
+import com.instantpay.core.domain.exception.UserAlreadyExistsException;
+import com.instantpay.core.domain.model.User;
+import com.instantpay.core.domain.model.UserType;
+import com.instantpay.core.domain.model.Wallet;
+import com.instantpay.core.domain.repository.UserRepository;
+import com.instantpay.core.domain.repository.WalletRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.security.crypto.password.PasswordEncoder;
+
+import java.math.BigDecimal;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.*;
+
+/**
+ * Testes unitários para CreateUserService.
+ *
+ * Cobre: sucesso, duplicidade de documento/email, validação de formato CPF/CNPJ,
+ * hash de senha, criação automática de wallet e publicação de evento.
+ */
+@ExtendWith(MockitoExtension.class)
+@DisplayName("CreateUserService - Testes Unitários")
+class CreateUserServiceTest {
+
+    @Mock
+    private UserRepository userRepository;
+
+    @Mock
+    private WalletRepository walletRepository;
+
+    @Mock
+    private PasswordEncoder passwordEncoder;
+
+    @Mock
+    private EventPublisherPort eventPublisher;
+
+    private CreateUserService createUserService;
+
+    @BeforeEach
+    void setUp() {
+        createUserService = new CreateUserService(userRepository, walletRepository, passwordEncoder, eventPublisher);
+    }
+
+    @Nested
+    @DisplayName("Cenários de Sucesso")
+    class SuccessCases {
+
+        @Test
+        @DisplayName("Deve criar usuário COMMON (CPF) com wallet zerada")
+        void shouldCreateCommonUserWithZeroBalanceWallet() {
+            // Given
+            CreateUserUseCase.CreateCommonUserCommand command = new CreateUserUseCase.CreateCommonUserCommand(
+                    "12345678901", "joao@email.com", "João Silva", "Senha@123"
+            );
+
+            when(userRepository.existsByDocument(anyString())).thenReturn(false);
+            when(userRepository.existsByEmail(anyString())).thenReturn(false);
+            when(passwordEncoder.encode(anyString())).thenReturn("hashed_password");
+            when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+            when(walletRepository.save(any(Wallet.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            // When
+            var response = createUserService.execute(command);
+
+            // Then
+            assertThat(response.id()).isNotNull();
+            assertThat(response.document()).isEqualTo("12345678901");
+            assertThat(response.email()).isEqualTo("joao@email.com");
+            assertThat(response.fullName()).isEqualTo("João Silva");
+            assertThat(response.type()).isEqualTo(UserType.COMMON);
+            assertThat(response.active()).isTrue();
+            assertThat(response.wallet().balance()).isEqualByComparingTo(BigDecimal.ZERO);
+
+            verify(userRepository).save(any(User.class));
+            verify(walletRepository).save(any(Wallet.class));
+            verify(eventPublisher).publishUserCreated(any(UserCreatedEvent.class));
+        }
+
+        @Test
+        @DisplayName("Deve criar usuário MERCHANT (CNPJ) com wallet zerada")
+        void shouldCreateMerchantUserWithZeroBalanceWallet() {
+            // Given
+            CreateUserUseCase.CreateMerchantUserCommand command = new CreateUserUseCase.CreateMerchantUserCommand(
+                    "12345678000195", "loja@email.com", "Loja do João", "Senha@123"
+            );
+
+            when(userRepository.existsByDocument(anyString())).thenReturn(false);
+            when(userRepository.existsByEmail(anyString())).thenReturn(false);
+            when(passwordEncoder.encode(anyString())).thenReturn("hashed_password");
+            when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
+            when(walletRepository.save(any(Wallet.class))).thenAnswer(inv -> inv.getArgument(0));
+
+            // When
+            var response = createUserService.execute(command);
+
+            // Then
+            assertThat(response.type()).isEqualTo(UserType.MERCHANT);
+            assertThat(response.wallet().balance()).isEqualByComparingTo(BigDecimal.ZERO);
+        }
+    }
+
+    @Nested
+    @DisplayName("Cenários de Erro - Duplicidade")
+    class DuplicateErrors {
+
+        @Test
+        @DisplayName("Deve lançar exceção quando documento já existe")
+        void shouldThrowWhenDocumentAlreadyExists() {
+            // Given
+            CreateUserUseCase.CreateCommonUserCommand command = new CreateUserUseCase.CreateCommonUserCommand(
+                    "12345678901", "joao@email.com", "João Silva", "Senha@123"
+            );
+            when(userRepository.existsByDocument("12345678901")).thenReturn(true);
+
+            // When & Then
+            assertThatThrownBy(() -> createUserService.execute(command))
+                    .isInstanceOf(UserAlreadyExistsException.class)
+                    .hasMessageContaining("documento");
+
+            verify(userRepository, never()).save(any());
+        }
+
+        @Test
+        @DisplayName("Deve lançar exceção quando email já existe")
+        void shouldThrowWhenEmailAlreadyExists() {
+            // Given
+            CreateUserUseCase.CreateCommonUserCommand command = new CreateUserUseCase.CreateCommonUserCommand(
+                    "12345678901", "joao@email.com", "João Silva", "Senha@123"
+            );
+            when(userRepository.existsByDocument(anyString())).thenReturn(false);
+            when(userRepository.existsByEmail("joao@email.com")).thenReturn(true);
+
+            // When & Then
+            assertThatThrownBy(() -> createUserService.execute(command))
+                    .isInstanceOf(UserAlreadyExistsException.class)
+                    .hasMessageContaining("e-mail");
+        }
+    }
+
+    @Nested
+    @DisplayName("Cenários de Erro - Validação de Documento")
+    class DocumentValidationErrors {
+
+        @Test
+        @DisplayName("Deve rejeitar CPF com tamanho inválido")
+        void shouldRejectInvalidCpfLength() {
+            // Given
+            CreateUserUseCase.CreateCommonUserCommand command = new CreateUserUseCase.CreateCommonUserCommand(
+                    "1234567890", "joao@email.com", "João Silva", "Senha@123" // 10 dígitos
+            );
+            when(userRepository.existsByDocument(anyString())).thenReturn(false);
+            when(userRepository.existsByEmail(anyString())).thenReturn(false);
+
+            // When & Then
+            assertThatThrownBy(() -> createUserService.execute(command))
+                    .isInstanceOf(InvalidDocumentException.class)
+                    .hasMessageContaining("CPF deve ter 11 dígitos");
+        }
+
+        @Test
+        @DisplayName("Deve rejeitar CNPJ com tamanho inválido")
+        void shouldRejectInvalidCnpjLength() {
+            // Given
+            CreateUserUseCase.CreateMerchantUserCommand command = new CreateUserUseCase.CreateMerchantUserCommand(
+                    "1234567800019", "loja@email.com", "Loja", "Senha@123" // 13 dígitos
+            );
+            when(userRepository.existsByDocument(anyString())).thenReturn(false);
+            when(userRepository.existsByEmail(anyString())).thenReturn(false);
+
+            // When & Then
+            assertThatThrownBy(() -> createUserService.execute(command))
+                    .isInstanceOf(InvalidDocumentException.class)
+                    .hasMessageContaining("CNPJ deve ter 14 dígitos");
+        }
+
+        @Test
+        @DisplayName("Deve rejeitar documento com caracteres não numéricos")
+        void shouldRejectNonNumericDocument() {
+            // Given
+            CreateUserUseCase.CreateCommonUserCommand command = new CreateUserUseCase.CreateCommonUserCommand(
+                    "123.456.789-01", "joao@email.com", "João Silva", "Senha@123"
+            );
+            when(userRepository.existsByDocument(anyString())).thenReturn(false);
+            when(userRepository.existsByEmail(anyString())).thenReturn(false);
+
+            // When & Then
+            assertThatThrownBy(() -> createUserService.execute(command))
+                    .isInstanceOf(InvalidDocumentException.class)
+                    .hasMessageContaining("apenas números");
+        }
+
+        @Test
+        @DisplayName("Deve rejeitar documento com dígitos repetidos (ex: 11111111111)")
+        void shouldRejectRepeatedDigitsDocument() {
+            // Given
+            CreateUserUseCase.CreateCommonUserCommand command = new CreateUserUseCase.CreateCommonUserCommand(
+                    "11111111111", "joao@email.com", "João Silva", "Senha@123"
+            );
+            when(userRepository.existsByDocument(anyString())).thenReturn(false);
+            when(userRepository.existsByEmail(anyString())).thenReturn(false);
+
+            // When & Then
+            assertThatThrownBy(() -> createUserService.execute(command))
+                    .isInstanceOf(InvalidDocumentException.class)
+                    .hasMessageContaining("sequência de dígitos iguais");
+        }
+    }
+
+    @Nested
+    @DisplayName("Verificações de Interações")
+    class InteractionVerifications {
+
+        @Test
+        @DisplayName("Deve chamar passwordEncoder.encode uma vez")
+        void shouldEncodePasswordOnce() {
+            // Given
+            CreateUserUseCase.CreateCommonUserCommand command = new CreateUserUseCase.CreateCommonUserCommand(
+                    "12345678901", "joao@email.com", "João Silva", "Senha@123"
+            );
+            when(userRepository.existsByDocument(anyString())).thenReturn(false);
+            when(userRepository.existsByEmail(anyString())).thenReturn(false);
+            when(passwordEncoder.encode("Senha@123")).thenReturn("hashed");
+            when(userRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+            when(walletRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+            // When
+            createUserService.execute(command);
+
+            // Then
+            verify(passwordEncoder, times(1)).encode("Senha@123");
+        }
+
+        @Test
+        @DisplayName("Deve publicar UserCreatedEvent com correlationId")
+        void shouldPublishUserCreatedEventWithCorrelationId() {
+            // Given
+            CreateUserUseCase.CreateCommonUserCommand command = new CreateUserUseCase.CreateCommonUserCommand(
+                    "12345678901", "joao@email.com", "João Silva", "Senha@123"
+            );
+            when(userRepository.existsByDocument(anyString())).thenReturn(false);
+            when(userRepository.existsByEmail(anyString())).thenReturn(false);
+            when(passwordEncoder.encode(anyString())).thenReturn("hashed");
+            when(userRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+            when(walletRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+            ArgumentCaptor<UserCreatedEvent> eventCaptor = ArgumentCaptor.forClass(UserCreatedEvent.class);
+
+            // When
+            createUserService.execute(command);
+
+            // Then
+            verify(eventPublisher).publishUserCreated(eventCaptor.capture());
+            UserCreatedEvent event = eventCaptor.getValue();
+            assertThat(event.correlationId()).isNotNull();
+            assertThat(event.userId()).isNotNull();
+            assertThat(event.walletId()).isNotNull();
+        }
+    }
+}

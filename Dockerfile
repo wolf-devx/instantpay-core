@@ -53,15 +53,14 @@ USER instantpay:instantpay
 # Expor portas
 EXPOSE 8080 9090
 
-# Health check
+# Health check (considera o server.servlet.context-path=/api)
 HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
-    CMD curl -f http://localhost:8080/actuator/health/liveness || exit 1
+    CMD curl -f http://localhost:8080/api/actuator/health/liveness || exit 1
 
-# JVM Options otimizadas para containers e Virtual Threads
+# JVM Options otimizadas para containers
 ENV JAVA_OPTS="-XX:+UseContainerSupport \
     -XX:MaxRAMPercentage=75.0 \
     -XX:InitialRAMPercentage=50.0 \
-    -XX:+UseVirtualThreads \
     -XX:+UnlockExperimentalVMOptions \
     -Djava.security.egd=file:/dev/./urandom \
     -Dspring.profiles.active=docker"

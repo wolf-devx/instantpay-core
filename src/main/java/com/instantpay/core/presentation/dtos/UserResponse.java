@@ -2,7 +2,6 @@ package com.instantpay.core.presentation.dtos;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.instantpay.core.domain.model.UserType;
-import lombok.Value;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -14,22 +13,18 @@ import java.util.UUID;
  * @author InstantPay Team
  * @since 1.0.0
  */
-@Value
-public class UserResponse {
-
-    UUID id;
-    String document;
-    String email;
-    String fullName;
-    UserType type;
-    boolean active;
-    @JsonProperty("wallet")
-    WalletInfo wallet;
-    Instant createdAt;
-
-    @Value
-    public static class WalletInfo {
-        UUID id;
-        BigDecimal balance;
-    }
+public record UserResponse(
+        UUID id,
+        String document,
+        String email,
+        String fullName,
+        UserType type,
+        boolean active,
+        @JsonProperty("wallet") WalletInfo wallet,
+        Instant createdAt
+) {
+    public record WalletInfo(
+            UUID id,
+            BigDecimal balance
+    ) {}
 }

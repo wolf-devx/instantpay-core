@@ -72,7 +72,12 @@ public class SecurityConfig {
                         ).permitAll()
 
                         // Actuator health/public endpoints
-                        .requestMatchers("/api/actuator/health", "/api/actuator/info").permitAll()
+                        // (/health/** cobre liveness, readiness e os grupos de probes)
+                        .requestMatchers(
+                                "/api/actuator/health",
+                                "/api/actuator/health/**",
+                                "/api/actuator/info"
+                        ).permitAll()
                         .requestMatchers("/api/actuator/**").hasRole("ADMIN")
 
                         // All other endpoints require authentication

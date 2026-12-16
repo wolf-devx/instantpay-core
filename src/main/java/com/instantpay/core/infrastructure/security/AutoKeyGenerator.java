@@ -2,10 +2,9 @@ package com.instantpay.core.infrastructure.security;
 
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Profile;
-import org.springframework.core.io.Resource;
 import org.springframework.stereotype.Component;
 
 import java.io.File;
@@ -24,26 +23,29 @@ import java.util.Base64;
  * <p>Executado apenas nos profiles "local" e "docker" quando as chaves não existem.
  * Em produção, as chaves devem ser geradas externamente e montadas via volume/secret.
  *
+ * <p>Utiliza os mesmos {@link JwtProperties} do {@link JwtTokenProvider}, garantindo
+ * que as chaves sejam geradas e lidas exatamente no mesmo caminho do filesystem
+ * (e não em um "classpath" resolvido para o docbase do Tomcat).
+ *
  * @author InstantPay Team
  * @since 1.0.0
  */
 @Component
 @Profile({"local", "docker"})
 @RequiredArgsConstructor
-@Slf4j
 public class AutoKeyGenerator {
 
-    @Value("${app.jwt.private-key-path:keys/private.pem}")
-    private Resource privateKeyResource;
+    private static final Logger log = LoggerFactory.getLogger(AutoKeyGenerator.class);
 
-    @Value("${app.jwt.public-key-path:keys/public.pem}")
-    private Resource publicKeyResource;
+    private final JwtProperties properties;
 
     @PostConstruct
     public void generateKeysIfMissing() {
         try {
-            File privateKeyFile = privateKeyResource.getFile();
-            File publicKeyFile = publicKeyResource.getFile();
+            Path privateKeyPath = properties.getPrivateKeyPath();
+            Path publicKeyPath = properties.getPublicKeyPath();
+            File privateKeyFile = privateKeyPath.toAbsolutePath().toFile();
+            File publicKeyFile = publicKeyPath.toAbsolutePath().toFile();
 
             // Se ambos existem, não fazer nada
             if (privateKeyFile.exists() && publicKeyFile.exists()) {
@@ -52,15 +54,12 @@ public class AutoKeyGenerator {
                 return;
             }
 
-            log.warn("Chaves RSA não encontradas. Gerando automaticamente...");
+            log.warn("Chaves RSA não encontradas em {}. Gerando automaticamente...", privateKeyFile.getParentFile());
 
             // Criar diretório se não existir
             File keysDir = privateKeyFile.getParentFile();
-            if (!keysDir.exists()) {
-                boolean created = keysDir.mkdirs();
-                if (created) {
-                    log.info("Diretório de chaves criado: {}", keysDir.getAbsolutePath());
-                }
+            if (!keysDir.exists() && !keysDir.mkdirs()) {
+                throw new IllegalStateException("Não foi possível criar o diretório de chaves: " + keysDir);
             }
 
             // Gerar par de chaves RSA 2048 bits

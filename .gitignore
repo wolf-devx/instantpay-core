@@ -16,6 +16,9 @@ dependency-reduced-pom.xml
 buildNumber.properties
 .mvn/timing.properties
 .mvn/wrapper/maven-wrapper.jar
+# Distribuição local do Maven (use ./mvnw.cmd - Maven Wrapper)
+/apache-maven-*/
+/apache-maven*.zip
 
 # IDE - IntelliJ IDEA
 .idea/

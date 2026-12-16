@@ -1,8 +1,8 @@
 package com.instantpay.core.domain.event;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import lombok.Value;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -16,24 +16,23 @@ import java.util.UUID;
  * @author InstantPay Team
  * @since 1.0.0
  */
-@Value
-public class TransferFailedEvent implements DomainEvent {
+public record TransferFailedEvent(
+        UUID eventId,
+        Instant occurredAt,
+        String correlationId,
+        String eventType,
 
-    UUID eventId;
-    Instant occurredAt;
-    String correlationId;
-    String eventType;
-
-    // Payload
-    UUID transferId;
-    UUID payerWalletId;
-    UUID payeeWalletId;
-    BigDecimal amount;
-    String description;
-    String failureReason;
-    String payerDocument; // CPF/CNPJ do pagador (mascarado para logs)
-    String payeeDocument; // CPF/CNPJ do recebedor (mascarado para logs)
-    Instant failedAt;
+        // Payload
+        UUID transferId,
+        UUID payerWalletId,
+        UUID payeeWalletId,
+        BigDecimal amount,
+        String description,
+        String failureReason,
+        String payerDocument,
+        String payeeDocument,
+        Instant failedAt
+) implements DomainEvent {
 
     @JsonCreator
     public TransferFailedEvent(
@@ -47,22 +46,33 @@ public class TransferFailedEvent implements DomainEvent {
             @JsonProperty("payeeDocument") String payeeDocument,
             @JsonProperty("failedAt") Instant failedAt,
             @JsonProperty("correlationId") String correlationId) {
-        this.eventId = UUID.randomUUID();
-        this.occurredAt = Instant.now();
-        this.correlationId = correlationId;
-        this.eventType = "TransferFailedEvent";
-        this.transferId = transferId;
-        this.payerWalletId = payerWalletId;
-        this.payeeWalletId = payeeWalletId;
-        this.amount = amount;
-        this.description = description;
-        this.failureReason = failureReason;
-        this.payerDocument = payerDocument;
-        this.payeeDocument = payeeDocument;
-        this.failedAt = failedAt;
+        this(UUID.randomUUID(), Instant.now(), correlationId, "TransferFailedEvent",
+                transferId, payerWalletId, payeeWalletId, amount, description,
+                failureReason, payerDocument, payeeDocument, failedAt);
     }
 
     @Override
+    public UUID getEventId() {
+        return eventId;
+    }
+
+    @Override
+    public Instant getOccurredAt() {
+        return occurredAt;
+    }
+
+    @Override
+    public String getCorrelationId() {
+        return correlationId;
+    }
+
+    @Override
+    public String getEventType() {
+        return eventType;
+    }
+
+    @Override
+    @JsonIgnore
     public Object getPayload() {
         return this;
     }

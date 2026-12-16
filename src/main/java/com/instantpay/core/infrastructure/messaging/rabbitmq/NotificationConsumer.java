@@ -6,7 +6,8 @@ import com.instantpay.core.domain.event.TransferFailedEvent;
 import com.instantpay.core.domain.event.UserCreatedEvent;
 import com.instantpay.core.infrastructure.http.client.EmailClient;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.amqp.rabbit.annotation.RabbitListener;
 import org.springframework.amqp.support.AmqpHeaders;
 import org.springframework.messaging.handler.annotation.Header;
@@ -24,8 +25,9 @@ import org.springframework.stereotype.Component;
  */
 @Component
 @RequiredArgsConstructor
-@Slf4j
 public class NotificationConsumer {
+
+    private static final Logger log = LoggerFactory.getLogger(NotificationConsumer.class);
 
     private final EmailClient emailClient;
 

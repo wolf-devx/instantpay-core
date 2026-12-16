@@ -4,8 +4,10 @@
     "urlPath": "/api/v1/authorize",
     "bodyPatterns": [
       {
-        "matchesJsonPath": "$.payerDocument",
-        "value": "ERROR_TEST"
+        "matchesJsonPath": {
+          "expression": "$.payerDocument",
+          "equalTo": "ERROR_TEST"
+        }
       }
     ]
   },
@@ -18,7 +20,7 @@
     "jsonBody": {
       "error": "SERVICE_UNAVAILABLE",
       "message": "Antifraud service temporarily unavailable",
-      "timestamp": "{{now format='yyyy-MM-dd'T'HH:mm:ss.SSSXXX'}}"
+      "timestamp": "{{now}}"
     },
     "transformers": ["response-template"]
   },

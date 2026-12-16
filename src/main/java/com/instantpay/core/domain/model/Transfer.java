@@ -30,9 +30,8 @@ import java.util.UUID;
        })
 @Getter
 @Setter
-@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@NoArgsConstructor(access = AccessLevel.PUBLIC)
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
-@Builder(toBuilder = true)
 @ToString
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
 public class Transfer {
@@ -68,7 +67,6 @@ public class Transfer {
 
     @Enumerated(EnumType.STRING)
     @Column(name = "status", nullable = false, length = 20)
-    @Builder.Default
     private TransferStatus status = TransferStatus.PENDING;
 
     @Column(name = "antifraud_transaction_id", length = 36)
@@ -100,14 +98,14 @@ public class Transfer {
     public static Transfer createPending(Wallet payerWallet, Wallet payeeWallet,
                                          BigDecimal amount, String description,
                                          String idempotencyKey) {
-        return Transfer.builder()
-                .payerWallet(payerWallet)
-                .payeeWallet(payeeWallet)
-                .amount(amount)
-                .description(description)
-                .idempotencyKey(idempotencyKey)
-                .status(TransferStatus.PENDING)
-                .build();
+        Transfer transfer = new Transfer();
+        transfer.setPayerWallet(payerWallet);
+        transfer.setPayeeWallet(payeeWallet);
+        transfer.setAmount(amount);
+        transfer.setDescription(description);
+        transfer.setIdempotencyKey(idempotencyKey);
+        transfer.setStatus(TransferStatus.PENDING);
+        return transfer;
     }
 
     // ==========================================
@@ -163,4 +161,47 @@ public class Transfer {
     public boolean canBeProcessed() {
         return status == TransferStatus.PENDING || status == TransferStatus.AUTHORIZED;
     }
+
+    // ==========================================
+    // Getters explícitos
+    // ==========================================
+
+    public UUID getId() { return id; }
+    public void setId(UUID id) { this.id = id; }
+
+    public Wallet getPayerWallet() { return payerWallet; }
+    public void setPayerWallet(Wallet payerWallet) { this.payerWallet = payerWallet; }
+
+    public Wallet getPayeeWallet() { return payeeWallet; }
+    public void setPayeeWallet(Wallet payeeWallet) { this.payeeWallet = payeeWallet; }
+
+    public BigDecimal getAmount() { return amount; }
+    public void setAmount(BigDecimal amount) { this.amount = amount; }
+
+    public String getDescription() { return description; }
+    public void setDescription(String description) { this.description = description; }
+
+    public String getIdempotencyKey() { return idempotencyKey; }
+    public void setIdempotencyKey(String idempotencyKey) { this.idempotencyKey = idempotencyKey; }
+
+    public TransferStatus getStatus() { return status; }
+    public void setStatus(TransferStatus status) { this.status = status; }
+
+    public String getAntifraudTransactionId() { return antifraudTransactionId; }
+    public void setAntifraudTransactionId(String antifraudTransactionId) { this.antifraudTransactionId = antifraudTransactionId; }
+
+    public String getAntifraudReason() { return antifraudReason; }
+    public void setAntifraudReason(String antifraudReason) { this.antifraudReason = antifraudReason; }
+
+    public Integer getAntifraudRiskScore() { return antifraudRiskScore; }
+    public void setAntifraudRiskScore(Integer antifraudRiskScore) { this.antifraudRiskScore = antifraudRiskScore; }
+
+    public String getFailureReason() { return failureReason; }
+    public void setFailureReason(String failureReason) { this.failureReason = failureReason; }
+
+    public Instant getCreatedAt() { return createdAt; }
+    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
+
+    public Instant getCompletedAt() { return completedAt; }
+    public void setCompletedAt(Instant completedAt) { this.completedAt = completedAt; }
 }

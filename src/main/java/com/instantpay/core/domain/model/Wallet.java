@@ -29,9 +29,8 @@ import java.util.UUID;
        })
 @Getter
 @Setter
-@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@NoArgsConstructor(access = AccessLevel.PUBLIC)
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
-@Builder(toBuilder = true)
 @ToString
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
 public class Wallet {
@@ -51,12 +50,10 @@ public class Wallet {
     @NotNull
     @DecimalMin(value = "0.00", inclusive = true, message = "Saldo não pode ser negativo")
     @Column(name = "balance", nullable = false, precision = 19, scale = 2)
-    @Builder.Default
     private BigDecimal balance = BigDecimal.ZERO;
 
     @Version
     @Column(name = "version", nullable = false)
-    @Builder.Default
     private Long version = 0L;
 
     @CreationTimestamp
@@ -75,10 +72,10 @@ public class Wallet {
      * Cria uma nova carteira para o usuário com saldo zero.
      */
     public static Wallet createForUser(User user) {
-        return Wallet.builder()
-                .user(user)
-                .balance(BigDecimal.ZERO)
-                .build();
+        Wallet wallet = new Wallet();
+        wallet.setUser(user);
+        wallet.setBalance(BigDecimal.ZERO);
+        return wallet;
     }
 
     // ==========================================
@@ -133,4 +130,26 @@ public class Wallet {
                     String.format("Valor para %s deve ser positivo", operation));
         }
     }
+
+    // ==========================================
+    // Getters explícitos para compatibilidade
+    // ==========================================
+
+    public UUID getId() { return id; }
+    public void setId(UUID id) { this.id = id; }
+
+    public User getUser() { return user; }
+    public void setUser(User user) { this.user = user; }
+
+    public BigDecimal getBalance() { return balance; }
+    public void setBalance(BigDecimal balance) { this.balance = balance; }
+
+    public Long getVersion() { return version; }
+    public void setVersion(Long version) { this.version = version; }
+
+    public Instant getCreatedAt() { return createdAt; }
+    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
+
+    public Instant getUpdatedAt() { return updatedAt; }
+    public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
 }

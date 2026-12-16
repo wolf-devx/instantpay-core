@@ -20,9 +20,10 @@ import com.instantpay.core.domain.repository.TransferRepository;
 import com.instantpay.core.domain.repository.UserRepository;
 import com.instantpay.core.domain.repository.WalletRepository;
 import com.instantpay.core.infrastructure.config.TransferProperties;
-import org.springframework.context.ApplicationEventPublisher;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.event.TransactionPhase;
@@ -54,8 +55,9 @@ import java.util.UUID;
  */
 @Service
 @RequiredArgsConstructor
-@Slf4j
 public class TransferService implements TransferUseCase {
+
+    private static final Logger log = LoggerFactory.getLogger(TransferService.class);
 
     // Eventos internos para TransactionalEventListener
     public record TransferCompletedInternalEvent(Transfer transfer, User payer, User payee) {}

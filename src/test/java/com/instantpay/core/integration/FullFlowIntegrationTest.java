@@ -15,6 +15,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -55,13 +56,19 @@ class FullFlowIntegrationTest extends TestcontainersConfig {
     @Autowired
     private ObjectMapper objectMapper;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
     private String commonUserToken;
     private String merchantUserToken;
     private UUID commonUserWalletId;
-    private UUID merchantUserWalletId;
 
     @BeforeEach
     void setUp() throws Exception {
+        // 0. Resetar o banco: cada teste parte de um estado limpo e determinístico
+        //    (o container do Testcontainers é reaproveitado entre os métodos da classe).
+        jdbcTemplate.execute("TRUNCATE TABLE transfers, wallets, users RESTART IDENTITY CASCADE");
+
         // 1. Cadastrar usuário COMMON
         CreateUserRequest commonRequest = new CreateUserRequest(
                 "12345678901", "common@test.com", "Usuário Comum", "Senha@123"
@@ -103,13 +110,16 @@ class FullFlowIntegrationTest extends TestcontainersConfig {
         merchantUserToken = merchantTokenResponse.accessToken();
 
         // 5. Depositar na conta COMMON (R$ 5.000,00)
-        mockMvc.perform(post("/api/v1/wallets/deposit")
+        MvcResult deposit = mockMvc.perform(post("/api/v1/wallets/deposit")
                         .header("Authorization", "Bearer " + commonUserToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(
                                 new DepositRequest(new BigDecimal("5000.00"), "Depósito inicial"))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.balance").value(5000.00));
+                .andExpect(jsonPath("$.balance").value(5000.00))
+                .andReturn();
+        commonUserWalletId = UUID.fromString(
+                objectMapper.readTree(deposit.getResponse().getContentAsString()).get("walletId").asText());
     }
 
     @Test
@@ -139,6 +149,13 @@ class FullFlowIntegrationTest extends TestcontainersConfig {
         assertThat(response.status()).isEqualTo(com.instantpay.core.domain.model.TransferStatus.COMPLETED);
         assertThat(response.antifraudReason()).isEqualTo("APPROVED");
         assertThat(response.antifraudRiskScore()).isLessThan(50);
+
+        // A consulta de saldo deve refletir o novo valor
+        mockMvc.perform(get("/api/v1/wallets/me")
+                        .header("Authorization", "Bearer " + commonUserToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.walletId").value(commonUserWalletId.toString()))
+                .andExpect(jsonPath("$.balance").value(4000.00));
     }
 
     @Test

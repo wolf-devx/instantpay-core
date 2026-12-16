@@ -7,8 +7,8 @@ import com.instantpay.core.domain.exception.AntifraudTimeoutException;
 import com.instantpay.core.domain.exception.AntifraudUnavailableException;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
 import io.github.resilience4j.retry.annotation.Retry;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -27,11 +27,15 @@ import org.springframework.web.client.RestClientException;
  * @since 1.0.0
  */
 @Component
-@RequiredArgsConstructor
-@Slf4j
 public class AntifraudClient implements AntifraudClientPort {
 
+    private static final Logger log = LoggerFactory.getLogger(AntifraudClient.class);
+
     private final RestClient restClient;
+
+    public AntifraudClient(RestClient restClient) {
+        this.restClient = restClient;
+    }
 
     @Override
     @CircuitBreaker(name = "antifraud", fallbackMethod = "fallbackAuthorize")
@@ -50,7 +54,7 @@ public class AntifraudClient implements AntifraudClientPort {
                                         res.getStatusCode().value(), res.getStatusText()));
                     })
                     .body(AntifraudResponse.class);
-        } catch (RestClientException e) {
+        } catch (Exception e) {
             log.error("Antifraud client error: {}", e.getMessage());
             throw new AntifraudUnavailableException(e);
         }

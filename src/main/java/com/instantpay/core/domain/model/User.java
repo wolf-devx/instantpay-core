@@ -31,9 +31,8 @@ import java.util.UUID;
        })
 @Getter
 @Setter
-@NoArgsConstructor(access = AccessLevel.PROTECTED)
+@NoArgsConstructor(access = AccessLevel.PUBLIC)
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
-@Builder(toBuilder = true)
 @ToString
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
 public class User {
@@ -61,7 +60,6 @@ public class User {
     private UserType type;
 
     @Column(name = "active", nullable = false)
-    @Builder.Default
     private Boolean active = true;
 
     @CreationTimestamp
@@ -78,6 +76,40 @@ public class User {
     private Wallet wallet;
 
     // ==========================================
+    // Getters e Setters explícitos
+    // ==========================================
+
+    public UUID getId() { return id; }
+    public void setId(UUID id) { this.id = id; }
+
+    public String getDocument() { return document; }
+    public void setDocument(String document) { this.document = document; }
+
+    public String getEmail() { return email; }
+    public void setEmail(String email) { this.email = email; }
+
+    public String getFullName() { return fullName; }
+    public void setFullName(String fullName) { this.fullName = fullName; }
+
+    public String getPasswordHash() { return passwordHash; }
+    public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }
+
+    public UserType getType() { return type; }
+    public void setType(UserType type) { this.type = type; }
+
+    public Boolean getActive() { return active; }
+    public void setActive(Boolean active) { this.active = active; }
+
+    public Instant getCreatedAt() { return createdAt; }
+    public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
+
+    public Instant getUpdatedAt() { return updatedAt; }
+    public void setUpdatedAt(Instant updatedAt) { this.updatedAt = updatedAt; }
+
+    public Wallet getWallet() { return wallet; }
+    public void setWallet(Wallet wallet) { this.wallet = wallet; }
+
+    // ==========================================
     // Factory Methods
     // ==========================================
 
@@ -85,28 +117,28 @@ public class User {
      * Cria um novo usuário COMMON (Pessoa Física).
      */
     public static User createCommonUser(String cpf, String email, String fullName, String passwordHash) {
-        return User.builder()
-                .document(cpf)
-                .email(email.toLowerCase())
-                .fullName(fullName)
-                .passwordHash(passwordHash)
-                .type(UserType.COMMON)
-                .active(true)
-                .build();
+        User user = new User();
+        user.setDocument(cpf);
+        user.setEmail(email.toLowerCase());
+        user.setFullName(fullName);
+        user.setPasswordHash(passwordHash);
+        user.setType(UserType.COMMON);
+        user.setActive(true);
+        return user;
     }
 
     /**
      * Cria um novo usuário MERCHANT (Pessoa Jurídica/Lojista).
      */
     public static User createMerchantUser(String cnpj, String email, String fullName, String passwordHash) {
-        return User.builder()
-                .document(cnpj)
-                .email(email.toLowerCase())
-                .fullName(fullName)
-                .passwordHash(passwordHash)
-                .type(UserType.MERCHANT)
-                .active(true)
-                .build();
+        User user = new User();
+        user.setDocument(cnpj);
+        user.setEmail(email.toLowerCase());
+        user.setFullName(fullName);
+        user.setPasswordHash(passwordHash);
+        user.setType(UserType.MERCHANT);
+        user.setActive(true);
+        return user;
     }
 
     // ==========================================

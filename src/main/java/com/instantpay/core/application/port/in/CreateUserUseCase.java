@@ -35,13 +35,28 @@ public interface CreateUserUseCase {
             String password
     ) implements CreateUserCommand {
         @Override
-        public UserType getUserType() {
+        public UserType userType() {
             return UserType.COMMON;
         }
 
         @Override
-        public String getDocument() {
+        public String document() {
             return cpf;
+        }
+
+        @Override
+        public String email() {
+            return email;
+        }
+
+        @Override
+        public String fullName() {
+            return fullName;
+        }
+
+        @Override
+        public String password() {
+            return password;
         }
     }
 
@@ -55,13 +70,28 @@ public interface CreateUserUseCase {
             String password
     ) implements CreateUserCommand {
         @Override
-        public UserType getUserType() {
+        public UserType userType() {
             return UserType.MERCHANT;
         }
 
         @Override
-        public String getDocument() {
+        public String document() {
             return cnpj;
+        }
+
+        @Override
+        public String email() {
+            return email;
+        }
+
+        @Override
+        public String fullName() {
+            return fullName;
+        }
+
+        @Override
+        public String password() {
+            return password;
         }
     }
 }

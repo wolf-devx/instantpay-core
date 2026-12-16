@@ -1,5 +1,7 @@
 package com.instantpay.core.domain.event;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+
 import java.time.Instant;
 import java.util.UUID;
 
@@ -36,6 +38,12 @@ public interface DomainEvent {
 
     /**
      * Payload do evento para serialização.
+     *
+     * <p>Ignorado pelo Jackson ({@link JsonIgnore}) pois a implementação padrão
+     * retorna a própria instância, o que geraria uma referência circular
+     * ("Direct self-reference leading to cycle") durante a serialização
+     * para o RabbitMQ.
      */
+    @JsonIgnore
     Object getPayload();
 }

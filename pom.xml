@@ -21,11 +21,22 @@
 
         <!-- Dependencies versions -->
         <postgresql.version>42.7.3</postgresql.version>
-        <flyway.version>10.18.1</flyway.version>
+        <flyway.version>10.10.0</flyway.version>
         <redis.version>2.7.2</redis.version>
         <resilience4j.version>2.2.0</resilience4j.version>
         <wiremock.version>3.5.4</wiremock.version>
-        <testcontainers.version>1.20.1</testcontainers.version>
+        <testcontainers.version>1.21.4</testcontainers.version>
+        <!--
+            Docker API version used by docker-java (Testcontainers).
+            Docker Engine 29+ rejects clients older than API 1.40 ("client version 1.32 is too old").
+            1.41 is compatible with Docker Engine 20.10+ and satisfies the >= 1.40 requirement.
+        -->
+        <docker.api.version>1.41</docker.api.version>
+        <!--
+            Testes de integração (Testcontainers) são executados pelo maven-failsafe-plugin
+            na fase "verify". Use -DskipITs=false para habilitá-los.
+        -->
+        <skipITs>true</skipITs>
         <jjwt.version>0.12.6</jjwt.version>
         <mapstruct.version>1.5.5.Final</mapstruct.version>
         <lombok.version>1.18.36</lombok.version>
@@ -102,7 +113,10 @@
         <dependency>
             <groupId>org.flywaydb</groupId>
             <artifactId>flyway-core</artifactId>
-            <version>${flyway.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-database-postgresql</artifactId>
         </dependency>
         <!-- Hibernate Core (for @Version annotation) - versão gerenciada pelo Spring Boot BOM -->
         <dependency>
@@ -279,6 +293,13 @@
                         <builder>paketobuildpacks/builder:tiny</builder>
                     </image>
                 </configuration>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>repackage</goal>
+                        </goals>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
@@ -314,6 +335,19 @@
                 <version>3.2.5</version>
                 <configuration>
                     <useModulePath>false</useModulePath>
+                    <!--
+                        Testes de integração (Testcontainers) ficam fora da fase "test"
+                        e são executados pelo maven-failsafe-plugin na fase "verify".
+                        Quando -Dtest=<classe> é informado, o surefire executa a classe
+                        explicitamente (sobrescreve os excludes).
+                    -->
+                    <excludes>
+                        <exclude>**/*IntegrationTest.java</exclude>
+                    </excludes>
+                    <systemPropertyVariables>
+                        <!-- Necessário para Docker Engine 29+ (API mínima 1.40) -->
+                        <api.version>${docker.api.version}</api.version>
+                    </systemPropertyVariables>
                 </configuration>
             </plugin>
             <plugin>
@@ -322,7 +356,24 @@
                 <version>3.2.5</version>
                 <configuration>
                     <useModulePath>false</useModulePath>
+                    <includes>
+                        <include>**/*IntegrationTest.java</include>
+                    </includes>
+                    <systemPropertyVariables>
+                        <!-- Necessário para Docker Engine 29+ (API mínima 1.40) -->
+                        <api.version>${docker.api.version}</api.version>
+                    </systemPropertyVariables>
+                    <skipITs>${skipITs}</skipITs>
                 </configuration>
+                <executions>
+                    <execution>
+                        <id>integration-tests</id>
+                        <goals>
+                            <goal>integration-test</goal>
+                            <goal>verify</goal>
+                        </goals>
+                    </execution>
+                </executions>
             </plugin>
             <plugin>
                 <groupId>org.flywaydb</groupId>

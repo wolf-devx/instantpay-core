@@ -43,7 +43,6 @@ spring:
         use_sql_comments: true
         jdbc:
           time_zone: America/Sao_Paulo
-        dialect: org.hibernate.dialect.PostgreSQLDialect
 
   flyway:
     enabled: true
@@ -145,13 +144,24 @@ spring:
     time-zone: America/Sao_Paulo
     locale: pt_BR
 
+  # ==========================================
+  # Virtual Threads (Java 21+)
+  # ==========================================
+  threads:
+    virtual:
+      enabled: true
+
 # ==========================================
 # Server
 # ==========================================
 server:
   port: 8080
   servlet:
-    context-path: /api
+    # Nota: o prefixo "/api" é definido nos mappings dos controllers
+    # (/api/v1/**), no base-path do actuator (/api/actuator) e no springdoc
+    # (/api/v3/api-docs). Não usar "context-path" aqui para evitar o
+    # prefixo duplicado (/api/api/v1/...) e a falha de correspondência
+    # das regras do Spring Security.
     encoding:
       charset: UTF-8
       force: true
@@ -174,7 +184,7 @@ management:
     web:
       exposure:
         include: health,info,metrics,prometheus,loggers,heapdump,threaddump,mappings,scheduledtasks,caches
-      base-path: /actuator
+      base-path: /api/actuator
   endpoint:
     health:
       show-details: always
@@ -211,10 +221,11 @@ management:
 # ==========================================
 springdoc:
   api-docs:
-    path: /v3/api-docs
+    path: /api/v3/api-docs
     enabled: true
   swagger-ui:
-    path: /swagger-ui.html
+    path: /api/swagger-ui.html
+    url: /api/v3/api-docs
     enabled: true
     operations-sorter: method
     tags-sorter: alpha
@@ -260,12 +271,8 @@ logging:
     org.flywaydb: INFO
     io.lettuce.core: WARN
   pattern:
-    console: "%clr(%d{yyyy-MM-dd HH:mm:ss.SSS}){faint} %clr(${LOG_LEVEL_PATTERN:-%5p}) %clr(${PID:- }){magenta} %clr(---){faint} %clr([%15.15t]){faint} %clr(%-40.40logger{39}){cyan} %clr(:){faint} %m%n%wEx"
-    file: "%d{yyyy-MM-dd HH:mm:ss.SSS} ${LOG_LEVEL_PATTERN:-%5p} ${PID:-} --- [%15.15t] %-40.40logger{39} : %m%n%wEx"
-  structured:
-    format:
-      console: json
-      file: json
+    console: "%d{yyyy-MM-dd HH:mm:ss.SSS} ${LOG_LEVEL_PATTERN:-%5p} ${PID:-} --- [%15.15t] %-40.40logger{39} : %m%n%ex"
+    file: "%d{yyyy-MM-dd HH:mm:ss.SSS} ${LOG_LEVEL_PATTERN:-%5p} ${PID:-} --- [%15.15t] %-40.40logger{39} : %m%n%ex"
   logback:
     rollingpolicy:
       max-file-size: 100MB
@@ -312,22 +319,6 @@ app:
     max-amount: 100000.00
     min-amount: 0.01
     merchant-can-send: false
-
-  # Antifraude
-  antifraud:
-    base-url: ${APP_ANTIFRAUD_BASE_URL:http://localhost:8089}
-    timeout-ms: ${APP_ANTIFRAUD_TIMEOUT_MS:2000}
-    endpoint: /api/v1/authorize
-    circuit-breaker:
-      register-health-indicator: true
-      sliding-window-size: 10
-      minimum-number-of-calls: 5
-      permitted-number-of-calls-in-half-open-state: 3
-      automatic-transition-from-open-to-half-open-enabled: true
-      wait-duration-in-open-state: 30000
-      failure-rate-threshold: 50
-      slow-call-rate-threshold: 100
-      slow-call-duration-threshold: 5000ms
 
   # Email
   email:
@@ -382,11 +373,3 @@ resilience4j:
         limitForPeriod: 100
         limitRefreshPeriod: 60s
         timeoutDuration: 1s
-
-# ==========================================
-# Virtual Threads (Java 21+)
-# ==========================================
-spring:
-  threads:
-    virtual:
-      enabled: true

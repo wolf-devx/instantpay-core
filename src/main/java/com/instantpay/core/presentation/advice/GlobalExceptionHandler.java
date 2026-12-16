@@ -4,7 +4,8 @@ import com.instantpay.core.domain.exception.*;
 import com.instantpay.core.presentation.dtos.ErrorResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
-import lombok.extern.slf4j.Slf4j;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -31,9 +33,9 @@ import java.util.UUID;
  * @since 1.0.0
  */
 @RestControllerAdvice
-@Slf4j
 public class GlobalExceptionHandler {
 
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
     private static final String BASE_ERROR_URI = "https://instantpay.core/errors/";
 
     @ExceptionHandler(UserAlreadyExistsException.class)
@@ -122,18 +124,34 @@ public class GlobalExceptionHandler {
             AntifraudRejectedException ex, HttpServletRequest request) {
         String traceId = getTraceId(request);
         log.warn("Antifraud rejected: {} - traceId: {}", ex.getMessage(), traceId);
-        ErrorResponse response = buildResponse(HttpStatus.UNPROCESSABLE_ENTITY,
-                "antifraud-rejected", "Antifraud Rejected", ex.getMessage(), request, traceId);
-        // Adicionar detalhes extras do antifraude
+
         Map<String, Object> extra = new HashMap<>();
         extra.put("antifraudTransactionId", ex.getAntifraudTransactionId());
         extra.put("reason", ex.getReason());
         extra.put("riskScore", ex.getRiskScore());
-        response = new ErrorResponse(
-                response.type(), response.title(), response.status(), response.detail(),
-                response.instance(), response.traceId(), response.timestamp(), extra
+
+        ErrorResponse response = ErrorResponse.of(
+                BASE_ERROR_URI + "antifraud-rejected",
+                "Antifraud Rejected",
+                HttpStatus.UNPROCESSABLE_ENTITY.value(),
+                ex.getMessage(),
+                request.getRequestURI(),
+                traceId
         );
-        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(response);
+
+        // Create new ErrorResponse with extra fields
+        ErrorResponse responseWithExtra = new ErrorResponse(
+                "https://instantpay.core/errors/antifraud-rejected",
+                "Antifraud Rejected",
+                HttpStatus.UNPROCESSABLE_ENTITY.value(),
+                ex.getMessage(),
+                request.getRequestURI(),
+                traceId,
+                Instant.now(),
+                extra
+        );
+
+        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(responseWithExtra);
     }
 
     @ExceptionHandler(AntifraudUnavailableException.class)

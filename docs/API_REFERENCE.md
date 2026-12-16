@@ -156,9 +156,11 @@ Authorization: Bearer <access_token>
 {
   "walletId": "uuid",
   "balance": 500.00,
-  "previousBalance": 0.00
+  "version": 3
 }
 ```
+
+> Em consultas o campo `previousBalance` não se aplica e é omitido da resposta.
 
 ---
 

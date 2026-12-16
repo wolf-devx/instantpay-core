@@ -2,7 +2,7 @@ version: '3.9'
 
 services:
   # ==========================================
-  # PostgreSQL 16 - Banco de Dados Relacional
+  # PostgreSQL 15 - Banco de Dados Relacional
   # ==========================================
   postgres:
     image: postgres:16-alpine
@@ -11,6 +11,7 @@ services:
       POSTGRES_DB: instantpay
       POSTGRES_USER: instantpay
       POSTGRES_PASSWORD: instantpay
+      POSTGRES_HOST_AUTH_METHOD: trust
       POSTGRES_INITDB_ARGS: "--encoding=UTF-8 --lc-collate=C --lc-ctype=C"
     ports:
       - "5432:5432"
@@ -106,7 +107,7 @@ services:
     volumes:
       - ./src/main/resources/wiremock:/home/wiremock:ro
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8080/__admin/health"]
+      test: ["CMD", "sh", "-c", "timeout 1 bash -c 'cat < /dev/null > /dev/tcp/localhost/8080' || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5

@@ -5,8 +5,8 @@ import com.instantpay.core.presentation.dtos.TransferRequest;
 import com.instantpay.core.presentation.dtos.TransferResponse;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -30,11 +30,15 @@ import java.util.UUID;
  */
 @RestController
 @RequestMapping("/api/v1/transfers")
-@RequiredArgsConstructor
-@Slf4j
 public class TransferController {
 
+    private static final Logger log = LoggerFactory.getLogger(TransferController.class);
+
     private final TransferUseCase transferUseCase;
+
+    public TransferController(TransferUseCase transferUseCase) {
+        this.transferUseCase = transferUseCase;
+    }
 
     @PostMapping
     public ResponseEntity<TransferResponse> transfer(@Valid @RequestBody TransferRequest request,
@@ -50,9 +54,26 @@ public class TransferController {
         var command = new com.instantpay.core.application.dto.TransferCommand(
                 request.payeeDocument(), request.amount(), request.description());
 
-        TransferResponse response = transferUseCase.execute(command, idempotencyKey, userId);
+        com.instantpay.core.application.dto.TransferResponse appResponse = transferUseCase.execute(command, idempotencyKey, userId);
 
-        log.info("Transfer completed - transferId: {}, status: {}", response.transferId(), response.status());
+        log.info("Transfer completed - transferId: {}, status: {}", appResponse.transferId(), appResponse.status());
+
+        // Convert application DTO to presentation DTO
+        TransferResponse response = new TransferResponse(
+                appResponse.transferId(),
+                appResponse.payerWalletId(),
+                appResponse.payeeWalletId(),
+                appResponse.amount(),
+                appResponse.description(),
+                appResponse.status(),
+                appResponse.antifraudTransactionId(),
+                appResponse.antifraudReason(),
+                appResponse.antifraudRiskScore(),
+                appResponse.payerNewBalance(),
+                appResponse.payeeNewBalance(),
+                appResponse.createdAt(),
+                appResponse.completedAt()
+        );
 
         return ResponseEntity.ok(response);
     }

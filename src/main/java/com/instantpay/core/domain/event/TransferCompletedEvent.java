@@ -1,9 +1,8 @@
 package com.instantpay.core.domain.event;
 
 import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.instantpay.core.domain.model.TransferStatus;
-import lombok.Value;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -17,23 +16,22 @@ import java.util.UUID;
  * @author InstantPay Team
  * @since 1.0.0
  */
-@Value
-public class TransferCompletedEvent implements DomainEvent {
+public record TransferCompletedEvent(
+        UUID eventId,
+        Instant occurredAt,
+        String correlationId,
+        String eventType,
 
-    UUID eventId;
-    Instant occurredAt;
-    String correlationId;
-    String eventType;
-
-    // Payload
-    UUID transferId;
-    UUID payerWalletId;
-    UUID payeeWalletId;
-    BigDecimal amount;
-    String description;
-    String payerDocument; // CPF/CNPJ do pagador (mascarado para logs)
-    String payeeDocument; // CPF/CNPJ do recebedor (mascarado para logs)
-    Instant completedAt;
+        // Payload
+        UUID transferId,
+        UUID payerWalletId,
+        UUID payeeWalletId,
+        BigDecimal amount,
+        String description,
+        String payerDocument,
+        String payeeDocument,
+        Instant completedAt
+) implements DomainEvent {
 
     @JsonCreator
     public TransferCompletedEvent(
@@ -46,21 +44,33 @@ public class TransferCompletedEvent implements DomainEvent {
             @JsonProperty("payeeDocument") String payeeDocument,
             @JsonProperty("completedAt") Instant completedAt,
             @JsonProperty("correlationId") String correlationId) {
-        this.eventId = UUID.randomUUID();
-        this.occurredAt = Instant.now();
-        this.correlationId = correlationId;
-        this.eventType = "TransferCompletedEvent";
-        this.transferId = transferId;
-        this.payerWalletId = payerWalletId;
-        this.payeeWalletId = payeeWalletId;
-        this.amount = amount;
-        this.description = description;
-        this.payerDocument = payerDocument;
-        this.payeeDocument = payeeDocument;
-        this.completedAt = completedAt;
+        this(UUID.randomUUID(), Instant.now(), correlationId, "TransferCompletedEvent",
+                transferId, payerWalletId, payeeWalletId, amount, description,
+                payerDocument, payeeDocument, completedAt);
     }
 
     @Override
+    public UUID getEventId() {
+        return eventId;
+    }
+
+    @Override
+    public Instant getOccurredAt() {
+        return occurredAt;
+    }
+
+    @Override
+    public String getCorrelationId() {
+        return correlationId;
+    }
+
+    @Override
+    public String getEventType() {
+        return eventType;
+    }
+
+    @Override
+    @JsonIgnore
     public Object getPayload() {
         return this;
     }

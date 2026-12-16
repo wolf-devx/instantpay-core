@@ -52,10 +52,10 @@ class DepositServiceTest {
         void shouldCreditAmountAndReturnBalances() {
             // Given
             UUID userId = UUID.randomUUID();
-            Wallet wallet = mock(Wallet.class);
-            when(wallet.getId()).thenReturn(UUID.randomUUID());
-            when(wallet.getBalance()).thenReturn(new BigDecimal("100.00"));
-            when(walletRepository.findByUserIdWithLock(userId)).thenReturn(Optional.of(wallet));
+            Wallet wallet = new Wallet();
+            wallet.setId(UUID.randomUUID());
+            wallet.setBalance(new BigDecimal("100.00"));
+            when(walletRepository.findByUserId(userId)).thenReturn(Optional.of(wallet));
             when(walletRepository.save(any(Wallet.class))).thenAnswer(inv -> inv.getArgument(0));
 
             DepositCommand command = new DepositCommand(new BigDecimal("50.00"), "Depósito teste");
@@ -66,7 +66,7 @@ class DepositServiceTest {
             // Then
             assertThat(response.previousBalance()).isEqualByComparingTo(new BigDecimal("100.00"));
             assertThat(response.balance()).isEqualByComparingTo(new BigDecimal("150.00"));
-            verify(wallet).credit(new BigDecimal("50.00"));
+            assertThat(wallet.getBalance()).isEqualByComparingTo(new BigDecimal("150.00"));
             verify(walletRepository).save(wallet);
         }
 
@@ -75,10 +75,10 @@ class DepositServiceTest {
         void shouldAcceptAmountWithCents() {
             // Given
             UUID userId = UUID.randomUUID();
-            Wallet wallet = mock(Wallet.class);
-            when(wallet.getId()).thenReturn(UUID.randomUUID());
-            when(wallet.getBalance()).thenReturn(BigDecimal.ZERO);
-            when(walletRepository.findByUserIdWithLock(userId)).thenReturn(Optional.of(wallet));
+            Wallet wallet = new Wallet();
+            wallet.setId(UUID.randomUUID());
+            wallet.setBalance(BigDecimal.ZERO);
+            when(walletRepository.findByUserId(userId)).thenReturn(Optional.of(wallet));
             when(walletRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
             DepositCommand command = new DepositCommand(new BigDecimal("10.01"), "Depósito centavos");
@@ -88,7 +88,7 @@ class DepositServiceTest {
 
             // Then
             assertThat(response.balance()).isEqualByComparingTo(new BigDecimal("10.01"));
-            verify(wallet).credit(new BigDecimal("10.01"));
+            assertThat(wallet.getBalance()).isEqualByComparingTo(new BigDecimal("10.01"));
         }
     }
 
@@ -134,7 +134,7 @@ class DepositServiceTest {
         void shouldThrowWhenWalletNotFound() {
             // Given
             UUID userId = UUID.randomUUID();
-            when(walletRepository.findByUserIdWithLock(userId)).thenReturn(Optional.empty());
+            when(walletRepository.findByUserId(userId)).thenReturn(Optional.empty());
             DepositCommand command = new DepositCommand(new BigDecimal("100.00"), "Teste");
 
             // When & Then

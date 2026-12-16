@@ -10,13 +10,13 @@ import com.instantpay.core.domain.model.UserType;
  */
 public interface CreateUserCommand {
 
-    UserType getUserType();
+    UserType userType();
 
-    String getDocument();
+    String document();
 
-    String getEmail();
+    String email();
 
-    String getFullName();
+    String fullName();
 
-    String getPassword();
+    String password();
 }

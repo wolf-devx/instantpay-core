@@ -8,7 +8,8 @@ import com.instantpay.core.domain.exception.WalletNotFoundException;
 import com.instantpay.core.domain.model.Wallet;
 import com.instantpay.core.domain.repository.WalletRepository;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -30,8 +31,9 @@ import java.util.UUID;
  */
 @Service
 @RequiredArgsConstructor
-@Slf4j
 public class DepositService implements DepositUseCase {
+
+    private static final Logger log = LoggerFactory.getLogger(DepositService.class);
 
     private final WalletRepository walletRepository;
 
@@ -40,30 +42,29 @@ public class DepositService implements DepositUseCase {
     public WalletResponse execute(DepositCommand command, UUID userId) {
         BigDecimal amount = command.amount();
 
-        log.info("Processing deposit for user: {} - amount: {}", userId, amount);
+        log.info("Deposit requested: userId={}, amount={}", userId, amount);
 
-        // Validar valor
-        if (amount == null || amount.signum() <= 0) {
-            throw new InvalidAmountException(amount, "depósito");
+        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new InvalidAmountException("Valor do depósito deve ser positivo");
         }
 
-        // Buscar carteira do usuário com lock pessimista
-        Wallet wallet = walletRepository.findByUserIdWithLock(userId)
+        // A carteira é localizada pelo ID do usuário (relacionamento 1:1),
+        // e não pelo ID da carteira.
+        Wallet wallet = walletRepository.findByUserId(userId)
                 .orElseThrow(() -> new WalletNotFoundException(userId));
 
         BigDecimal previousBalance = wallet.getBalance();
-
-        // Creditar valor
         wallet.credit(amount);
         Wallet savedWallet = walletRepository.save(wallet);
 
-        log.info("Deposit completed for user: {} - previous: {} - new: {}",
+        log.info("Deposit completed: userId={}, previousBalance={}, newBalance={}",
                 userId, previousBalance, savedWallet.getBalance());
 
         return new WalletResponse(
                 savedWallet.getId(),
                 savedWallet.getBalance(),
-                previousBalance
+                previousBalance,
+                savedWallet.getVersion()
         );
     }
 }

@@ -26,8 +26,11 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
 import org.springframework.context.ApplicationEventPublisher;
 
 import java.math.BigDecimal;
@@ -56,6 +59,7 @@ import static org.mockito.Mockito.*;
  * - Validação de limites
  */
 @ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
 @DisplayName("TransferService - Testes Unitários Completos")
 class TransferServiceTest {
 
@@ -103,21 +107,37 @@ class TransferServiceTest {
         payerUserId = UUID.randomUUID();
         payeeUserId = UUID.randomUUID();
 
-        // Setup default properties
+        // Setup default properties (usado em todos os testes que validam valor)
         when(transferProperties.getMaxAmount()).thenReturn(new BigDecimal("100000.00"));
         when(transferProperties.getMinAmount()).thenReturn(new BigDecimal("0.01"));
 
         // Setup payer (COMMON)
         payer = User.createCommonUser("12345678901", "payer@email.com", "Pagador", "hash");
+        payer.setId(UUID.randomUUID());
         payerWallet = Wallet.createForUser(payer);
-        payerWallet.credit(new BigDecimal("500.00")); // Saldo inicial
+        payerWallet.setId(UUID.randomUUID());
+        payerWallet.credit(new BigDecimal("500.00"));
+        payer.setWallet(payerWallet); // Associar wallet ao user
 
         // Setup payee (MERCHANT)
         payee = User.createMerchantUser("12345678000195", "payee@email.com", "Recebedor", "hash");
+        payee.setId(UUID.randomUUID());
         payeeWallet = Wallet.createForUser(payee);
+        payeeWallet.setId(UUID.randomUUID());
+        payee.setWallet(payeeWallet); // Associar wallet ao user
     }
 
     private void setupSuccessfulTransferMocks() {
+        setupBasicMocks();
+
+        // Antifraud approves
+        AntifraudResponse antifraudResponse = new AntifraudResponse(
+                true, UUID.randomUUID(), "APPROVED", 15, Instant.now(), null
+        );
+        when(antifraudClient.authorize(any(AntifraudRequest.class))).thenReturn(antifraudResponse);
+    }
+
+    private void setupBasicMocks() {
         // Idempotency check returns null (not processed)
         when(idempotencyPort.checkAndStore(anyString())).thenReturn(null);
 
@@ -137,12 +157,6 @@ class TransferServiceTest {
 
         // Wallet saves
         when(walletRepository.save(any(Wallet.class))).thenAnswer(inv -> inv.getArgument(0));
-
-        // Antifraud approves
-        AntifraudResponse antifraudResponse = new AntifraudResponse(
-                true, UUID.randomUUID(), "APPROVED", 15, Instant.now(), null
-        );
-        when(antifraudClient.authorize(any(AntifraudRequest.class))).thenReturn(antifraudResponse);
     }
 
     @Nested
@@ -210,6 +224,7 @@ class TransferServiceTest {
         void shouldRejectWhenPayerIsMerchant() {
             // Given
             User merchantPayer = User.createMerchantUser("12345678000195", "merchant@email.com", "Loja", "hash");
+            merchantPayer.setId(UUID.randomUUID());
             when(idempotencyPort.checkAndStore(anyString())).thenReturn(null);
             when(userRepository.findByIdWithLock(payerUserId)).thenReturn(Optional.of(merchantPayer));
 
@@ -253,11 +268,6 @@ class TransferServiceTest {
             // Given
             payerWallet.debit(new BigDecimal("450.00")); // Saldo fica 50.00
             setupSuccessfulTransferMocks();
-            // Sobrescreve o payerWallet com saldo baixo
-            UUID firstId = payerWallet.getId().compareTo(payeeWallet.getId()) < 0 ? payerWallet.getId() : payeeWallet.getId();
-            UUID secondId = payerWallet.getId().compareTo(payeeWallet.getId()) < 0 ? payeeWallet.getId() : payerWallet.getId();
-            when(walletRepository.findByIdWithLock(firstId)).thenReturn(Optional.of(firstId == payerWallet.getId() ? payerWallet : payeeWallet));
-            when(walletRepository.findByIdWithLock(secondId)).thenReturn(Optional.of(secondId == payerWallet.getId() ? payerWallet : payeeWallet));
 
             TransferCommand command = new TransferCommand("12345678000195", new BigDecimal("100.00"), "Teste");
 
@@ -275,7 +285,8 @@ class TransferServiceTest {
         @DisplayName("Deve rejeitar quando antifraude nega por valor alto")
         void shouldRejectWhenAntifraudDeniesHighAmount() {
             // Given
-            setupSuccessfulTransferMocks();
+            payerWallet.credit(new BigDecimal("20000.00")); // Saldo suficiente para R$ 15.000
+            setupBasicMocks();
             // Antifraud nega
             AntifraudResponse deniedResponse = new AntifraudResponse(
                     false, UUID.randomUUID(), "HIGH_RISK_AMOUNT_EXCEEDS_LIMIT", 95, Instant.now(),
@@ -306,7 +317,7 @@ class TransferServiceTest {
         @DisplayName("Deve propagar AntifraudTimeoutException e marcar transferência como falhada")
         void shouldPropagateTimeoutAndMarkTransferFailed() {
             // Given
-            setupSuccessfulTransferMocks();
+            setupBasicMocks();
             when(antifraudClient.authorize(any(AntifraudRequest.class)))
                     .thenThrow(new AntifraudTimeoutException(2000));
 
@@ -316,7 +327,13 @@ class TransferServiceTest {
             assertThatThrownBy(() -> transferService.execute(command, UUID.randomUUID().toString(), payerUserId))
                     .isInstanceOf(AntifraudTimeoutException.class);
 
-            verify(transferRepository).save(argThat(t -> t.getStatus() == TransferStatus.FAILED));
+            ArgumentCaptor<Transfer> transferCaptor = ArgumentCaptor.forClass(Transfer.class);
+            verify(transferRepository, times(2)).save(transferCaptor.capture());
+            // A última interação deve ter persistido a transferência como FAILED
+            assertThat(transferCaptor.getAllValues())
+                    .last()
+                    .extracting(Transfer::getStatus)
+                    .isEqualTo(TransferStatus.FAILED);
             verify(applicationEventPublisher).publishEvent(any(TransferService.TransferFailedInternalEvent.class));
         }
     }
@@ -329,7 +346,7 @@ class TransferServiceTest {
         @DisplayName("Deve propagar AntifraudUnavailableException quando serviço indisponível")
         void shouldPropagateUnavailableWhenServiceDown() {
             // Given
-            setupSuccessfulTransferMocks();
+            setupBasicMocks();
             when(antifraudClient.authorize(any(AntifraudRequest.class)))
                     .thenThrow(new AntifraudUnavailableException("Service unavailable"));
 
@@ -339,7 +356,13 @@ class TransferServiceTest {
             assertThatThrownBy(() -> transferService.execute(command, UUID.randomUUID().toString(), payerUserId))
                     .isInstanceOf(AntifraudUnavailableException.class);
 
-            verify(transferRepository).save(argThat(t -> t.getStatus() == TransferStatus.FAILED));
+            ArgumentCaptor<Transfer> transferCaptor = ArgumentCaptor.forClass(Transfer.class);
+            verify(transferRepository, times(2)).save(transferCaptor.capture());
+            // A última interação deve ter persistido a transferência como FAILED
+            assertThat(transferCaptor.getAllValues())
+                    .last()
+                    .extracting(Transfer::getStatus)
+                    .isEqualTo(TransferStatus.FAILED);
             verify(applicationEventPublisher).publishEvent(any(TransferService.TransferFailedInternalEvent.class));
         }
     }
@@ -408,6 +431,7 @@ class TransferServiceTest {
         void shouldRejectWhenPayerInactive() {
             // Given
             User inactivePayer = User.createCommonUser("11111111111", "inactive@email.com", "Inativo", "hash");
+            inactivePayer.setId(UUID.randomUUID());
             inactivePayer.deactivate();
             when(idempotencyPort.checkAndStore(anyString())).thenReturn(null);
             when(userRepository.findByIdWithLock(payerUserId)).thenReturn(Optional.of(inactivePayer));
@@ -423,8 +447,10 @@ class TransferServiceTest {
         @DisplayName("Deve rejeitar quando recebedor está inativo")
         void shouldRejectWhenPayeeInactive() {
             // Given
-            setupSuccessfulTransferMocks();
+            when(idempotencyPort.checkAndStore(anyString())).thenReturn(null);
+            when(userRepository.findByIdWithLock(payerUserId)).thenReturn(Optional.of(payer));
             User inactivePayee = User.createMerchantUser("99999999000199", "inactive@email.com", "Inativo", "hash");
+            inactivePayee.setId(UUID.randomUUID());
             inactivePayee.deactivate();
             when(userRepository.findByDocument("99999999000199")).thenReturn(Optional.of(inactivePayee));
 

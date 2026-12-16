@@ -74,8 +74,16 @@ class CreateUserServiceTest {
             when(userRepository.existsByDocument(anyString())).thenReturn(false);
             when(userRepository.existsByEmail(anyString())).thenReturn(false);
             when(passwordEncoder.encode(anyString())).thenReturn("hashed_password");
-            when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
-            when(walletRepository.save(any(Wallet.class))).thenAnswer(inv -> inv.getArgument(0));
+            when(userRepository.save(any(User.class))).thenAnswer(inv -> {
+                User user = inv.getArgument(0);
+                user.setId(UUID.randomUUID());
+                return user;
+            });
+            when(walletRepository.save(any(Wallet.class))).thenAnswer(inv -> {
+                Wallet wallet = inv.getArgument(0);
+                wallet.setId(UUID.randomUUID());
+                return wallet;
+            });
 
             // When
             var response = createUserService.execute(command);
@@ -105,8 +113,16 @@ class CreateUserServiceTest {
             when(userRepository.existsByDocument(anyString())).thenReturn(false);
             when(userRepository.existsByEmail(anyString())).thenReturn(false);
             when(passwordEncoder.encode(anyString())).thenReturn("hashed_password");
-            when(userRepository.save(any(User.class))).thenAnswer(inv -> inv.getArgument(0));
-            when(walletRepository.save(any(Wallet.class))).thenAnswer(inv -> inv.getArgument(0));
+            when(userRepository.save(any(User.class))).thenAnswer(inv -> {
+                User user = inv.getArgument(0);
+                user.setId(UUID.randomUUID());
+                return user;
+            });
+            when(walletRepository.save(any(Wallet.class))).thenAnswer(inv -> {
+                Wallet wallet = inv.getArgument(0);
+                wallet.setId(UUID.randomUUID());
+                return wallet;
+            });
 
             // When
             var response = createUserService.execute(command);
@@ -194,9 +210,9 @@ class CreateUserServiceTest {
         @Test
         @DisplayName("Deve rejeitar documento com caracteres não numéricos")
         void shouldRejectNonNumericDocument() {
-            // Given
+            // Given - 11 caracteres (tamanho válido de CPF) mas com letra
             CreateUserUseCase.CreateCommonUserCommand command = new CreateUserUseCase.CreateCommonUserCommand(
-                    "123.456.789-01", "joao@email.com", "João Silva", "Senha@123"
+                    "1234567890A", "joao@email.com", "João Silva", "Senha@123"
             );
             when(userRepository.existsByDocument(anyString())).thenReturn(false);
             when(userRepository.existsByEmail(anyString())).thenReturn(false);
@@ -238,8 +254,16 @@ class CreateUserServiceTest {
             when(userRepository.existsByDocument(anyString())).thenReturn(false);
             when(userRepository.existsByEmail(anyString())).thenReturn(false);
             when(passwordEncoder.encode("Senha@123")).thenReturn("hashed");
-            when(userRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-            when(walletRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+            when(userRepository.save(any())).thenAnswer(inv -> {
+                User user = inv.getArgument(0);
+                user.setId(UUID.randomUUID());
+                return user;
+            });
+            when(walletRepository.save(any())).thenAnswer(inv -> {
+                Wallet wallet = inv.getArgument(0);
+                wallet.setId(UUID.randomUUID());
+                return wallet;
+            });
 
             // When
             createUserService.execute(command);
@@ -258,8 +282,16 @@ class CreateUserServiceTest {
             when(userRepository.existsByDocument(anyString())).thenReturn(false);
             when(userRepository.existsByEmail(anyString())).thenReturn(false);
             when(passwordEncoder.encode(anyString())).thenReturn("hashed");
-            when(userRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
-            when(walletRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+            when(userRepository.save(any())).thenAnswer(inv -> {
+                User user = inv.getArgument(0);
+                user.setId(UUID.randomUUID());
+                return user;
+            });
+            when(walletRepository.save(any())).thenAnswer(inv -> {
+                Wallet wallet = inv.getArgument(0);
+                wallet.setId(UUID.randomUUID());
+                return wallet;
+            });
 
             ArgumentCaptor<UserCreatedEvent> eventCaptor = ArgumentCaptor.forClass(UserCreatedEvent.class);
 

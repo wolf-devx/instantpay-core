@@ -9,13 +9,17 @@ import com.instantpay.core.domain.model.User;
 import com.instantpay.core.domain.repository.UserRepository;
 import com.instantpay.core.infrastructure.security.JwtTokenProvider;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
-import java.util.Optional;
+import java.util.Collections;
 
 /**
  * Implementação do caso de uso para login/autenticação.
@@ -25,7 +29,7 @@ import java.util.Optional;
  *   <li>Busca usuário por documento (CPF/CNPJ)</li>
  *   <li>Verifica se usuário está ativo</li>
  *   <li>Valida senha com BCrypt</li>
- *   <li>Gera Access Token (60 min) e Refresh Token (30 dias) JWT RS256</li>
+ *   <li>Gera tokens JWT (access + refresh)</li>
  * </ul>
  *
  * @author InstantPay Team
@@ -33,8 +37,9 @@ import java.util.Optional;
  */
 @Service
 @RequiredArgsConstructor
-@Slf4j
 public class LoginService implements LoginUseCase {
+
+    private static final Logger log = LoggerFactory.getLogger(LoginService.class);
 
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
@@ -44,48 +49,48 @@ public class LoginService implements LoginUseCase {
     @Transactional(readOnly = true)
     public TokenResponse execute(LoginCommand command) {
         String document = command.document();
+        String rawPassword = command.password();
 
         log.info("Login attempt for document: {}", document);
 
-        // Buscar usuário por documento
-        Optional<User> userOpt = userRepository.findByDocument(document);
+        User user = userRepository.findByDocument(document)
+                .orElseThrow(() -> {
+                    log.warn("Login failed - user not found: {}", document);
+                    return new InvalidCredentialsException();
+                });
 
-        if (userOpt.isEmpty()) {
-            log.warn("User not found for document: {}", document);
-            throw new InvalidCredentialsException();
-        }
-
-        User user = userOpt.get();
-
-        // Verificar se usuário está ativo
         if (!user.getActive()) {
-            log.warn("Inactive user attempted login: {}", document);
+            log.warn("Login failed - user inactive: {}", document);
             throw new UserInactiveException();
         }
 
-        // Validar senha
-        if (!passwordEncoder.matches(command.password(), user.getPasswordHash())) {
-            log.warn("Invalid password for document: {}", document);
+        if (!passwordEncoder.matches(rawPassword, user.getPasswordHash())) {
+            log.warn("Login failed - invalid password for: {}", document);
             throw new InvalidCredentialsException();
         }
 
-        // Gerar tokens
-        String accessToken = jwtTokenProvider.generateAccessToken(
-                new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(
-                        user.getId().toString(), null, java.util.Collections.emptyList()
-                )
-        );
+        // Create Authentication object for JwtTokenProvider
+        UserDetails userDetails = org.springframework.security.core.userdetails.User
+                .withUsername(user.getId().toString())
+                .password(user.getPasswordHash())
+                .authorities(Collections.emptyList())
+                .build();
 
+        Authentication authentication = new UsernamePasswordAuthenticationToken(
+                userDetails, null, userDetails.getAuthorities());
+
+        String accessToken = jwtTokenProvider.generateAccessToken(authentication);
         String refreshToken = jwtTokenProvider.generateRefreshToken(user.getId());
+        Instant issuedAt = Instant.now();
 
-        log.info("Login successful for user: {} (type: {})", user.getId(), user.getType());
+        log.info("Login successful for user: {} (id: {})", user.getEmail(), user.getId());
 
         return new TokenResponse(
                 accessToken,
                 refreshToken,
                 "Bearer",
                 jwtTokenProvider.getAccessTokenExpirySeconds(),
-                Instant.now()
+                issuedAt
         );
     }
 }

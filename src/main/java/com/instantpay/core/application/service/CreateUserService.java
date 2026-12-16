@@ -13,7 +13,8 @@ import com.instantpay.core.domain.model.Wallet;
 import com.instantpay.core.domain.repository.UserRepository;
 import com.instantpay.core.domain.repository.WalletRepository;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -36,8 +37,9 @@ import java.util.UUID;
  */
 @Service
 @RequiredArgsConstructor
-@Slf4j
 public class CreateUserService implements CreateUserUseCase {
+
+    private static final Logger log = LoggerFactory.getLogger(CreateUserService.class);
 
     private final UserRepository userRepository;
     private final WalletRepository walletRepository;
@@ -47,9 +49,9 @@ public class CreateUserService implements CreateUserUseCase {
     @Override
     @Transactional
     public UserResponse execute(CreateUserCommand command) {
-        String document = command.getDocument();
-        String email = command.getEmail().toLowerCase();
-        UserType userType = command.getUserType();
+        String document = command.document();
+        String email = command.email().toLowerCase();
+        UserType userType = command.userType();
 
         log.info("Creating user: document={}, email={}, type={}", document, email, userType);
 
@@ -69,12 +71,12 @@ public class CreateUserService implements CreateUserUseCase {
         validateDocument(document, userType);
 
         // Hash da senha
-        String passwordHash = passwordEncoder.encode(command.getPassword());
+        String passwordHash = passwordEncoder.encode(command.password());
 
         // Criar usuário
         User user = switch (userType) {
-            case COMMON -> User.createCommonUser(document, email, command.getFullName(), passwordHash);
-            case MERCHANT -> User.createMerchantUser(document, email, command.getFullName(), passwordHash);
+            case COMMON -> User.createCommonUser(document, email, command.fullName(), passwordHash);
+            case MERCHANT -> User.createMerchantUser(document, email, command.fullName(), passwordHash);
         };
 
         User savedUser = userRepository.save(user);

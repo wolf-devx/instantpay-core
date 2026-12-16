@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/bin/sh
 # ==========================================
 # InstantPay Core - Entrypoint Script
 # Gera chaves RSA automaticamente se não existirem

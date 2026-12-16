@@ -76,7 +76,6 @@ public class RestClientConfig {
         return RetryConfig.custom()
                 .maxAttempts(3)
                 .waitDuration(Duration.ofMillis(500))
-                .enableExponentialBackoff(2, Duration.ofSeconds(5))
                 .retryExceptions(
                         java.io.IOException.class,
                         java.util.concurrent.TimeoutException.class,

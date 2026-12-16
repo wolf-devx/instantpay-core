@@ -163,14 +163,14 @@ curl -X POST http://localhost:8080/api/v1/transfers \
 ## 🧪 Qualidade Assegurada
 
 ```bash
-# Testes unitários (Mockito - 12 cenários TransferService)
-./mvnw test
+# Testes unitários (Mockito - 34 testes, Testcontainers excluídos)
+./mvnw clean test -DskipITs
 
 # Testes de integração (Testcontainers - PostgreSQL, Redis, RabbitMQ, WireMock reais)
 ./mvnw verify -Dtest=FullFlowIntegrationTest
 
 # Teste de concorrência real: 10 Virtual Threads simultâneas
-./mvnw test -Dtest=FullFlowIntegrationTest#shouldHandleConcurrentTransfersWithPessimisticLocking
+./mvnw verify -Dtest=FullFlowIntegrationTest#shouldHandleConcurrentTransfersWithPessimisticLocking
 ```
 
 **Cobertura de Cenários Críticos:**

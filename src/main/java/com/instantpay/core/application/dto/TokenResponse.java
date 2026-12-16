@@ -1,7 +1,5 @@
 package com.instantpay.core.application.dto;
 
-import lombok.Value;
-
 import java.time.Instant;
 
 /**
@@ -10,12 +8,10 @@ import java.time.Instant;
  * @author InstantPay Team
  * @since 1.0.0
  */
-@Value
-public class TokenResponse {
-
-    String accessToken;
-    String refreshToken;
-    String tokenType;
-    long expiresIn; // segundos
-    Instant issuedAt;
-}
+public record TokenResponse(
+        String accessToken,
+        String refreshToken,
+        String tokenType,
+        long expiresIn, // segundos
+        Instant issuedAt
+) {}

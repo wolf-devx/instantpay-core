@@ -1,4 +1,4 @@
- ==========================================
+# ==========================================
 # InstantPay Core - Configuração Principal
 # ==========================================
 
@@ -306,8 +306,8 @@ app:
     issuer: instantpay-core
     audience: instantpay-client
     access-token-expiration-minutes: 60
-    clock-skew-seconds: 60
     refresh-token-expiration-days: 30
+    clock-skew-seconds: 60
 
   # Idempotência
   idempotency:

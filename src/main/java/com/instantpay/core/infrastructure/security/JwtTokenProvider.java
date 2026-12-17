@@ -138,6 +138,7 @@ public class JwtTokenProvider {
                 .verifyWith(getPublicKey())
                 .requireIssuer(properties.getIssuer())
                 .requireAudience(properties.getAudience())
+                .clockSkewSeconds(properties.getClockSkewSeconds())
                 .build()
                 .parseSignedClaims(token);
     }

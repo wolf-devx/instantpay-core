@@ -1,8 +1,8 @@
-version: '3.9'
+﻿version: '"'"'3.9'"'"'
 
 services:
   # ==========================================
-  # PostgreSQL 15 - Banco de Dados Relacional
+  # PostgreSQL 16 - Banco de Dados Relacional
   # ==========================================
   postgres:
     image: postgres:16-alpine
@@ -10,9 +10,7 @@ services:
     environment:
       POSTGRES_DB: instantpay
       POSTGRES_USER: instantpay
-      POSTGRES_PASSWORD: instantpay
-      POSTGRES_HOST_AUTH_METHOD: trust
-      POSTGRES_INITDB_ARGS: "--encoding=UTF-8 --lc-collate=C --lc-ctype=C"
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
     ports:
       - "5432:5432"
     volumes:
@@ -67,7 +65,7 @@ services:
     container_name: instantpay-rabbitmq
     environment:
       RABBITMQ_DEFAULT_USER: instantpay
-      RABBITMQ_DEFAULT_PASS: instantpay
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?}
       RABBITMQ_DEFAULT_VHOST: instantpay
     ports:
       - "5672:5672"    # AMQP
@@ -107,7 +105,7 @@ services:
     volumes:
       - ./src/main/resources/wiremock:/home/wiremock:ro
     healthcheck:
-      test: ["CMD", "sh", "-c", "timeout 1 bash -c 'cat < /dev/null > /dev/tcp/localhost/8080' || exit 1"]
+      test: ["CMD", "sh", "-c", "timeout 1 bash -c '"'"'cat < /dev/null > /dev/tcp/localhost/8080'"'"' || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -153,7 +151,7 @@ services:
       # Database
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/instantpay
       SPRING_DATASOURCE_USERNAME: instantpay
-      SPRING_DATASOURCE_PASSWORD: instantpay
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?}
       # Redis
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: 6379
@@ -161,7 +159,7 @@ services:
       SPRING_RABBITMQ_HOST: rabbitmq
       SPRING_RABBITMQ_PORT: 5672
       SPRING_RABBITMQ_USERNAME: instantpay
-      SPRING_RABBITMQ_PASSWORD: instantpay
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?}
       SPRING_RABBITMQ_VIRTUAL_HOST: instantpay
       # WireMock (Antifraude)
       APP_ANTIFRAUD_BASE_URL: http://wiremock:8080
@@ -171,14 +169,15 @@ services:
       SPRING_MAIL_PORT: 1025
       SPRING_MAIL_USERNAME: ""
       SPRING_MAIL_PASSWORD: ""
-      # JWT - Chaves serão montadas via volume
-      APP_JWT_PRIVATE_KEY_PATH: /app/keys/private.pem
-      APP_JWT_PUBLIC_KEY_PATH: /app/keys/public.pem
+      # JWT - Chaves montadas via secret/volume (não do host)
+      APP_JWT_PRIVATE_KEY_PATH: /run/secrets/jwt_private_key
+      APP_JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
     ports:
       - "8080:8080"   # Aplicação
       - "9090:9090"   # Actuator / Prometheus
-    volumes:
-      - ./keys:/app/keys:ro
+    secrets:
+      - jwt_private_key
+      - jwt_public_key
     depends_on:
       postgres:
         condition: service_healthy
@@ -211,3 +210,9 @@ volumes:
     name: instantpay-redis-data
   rabbitmq_data:
     name: instantpay-rabbitmq-data
+
+secrets:
+  jwt_private_key:
+    file: ./keys/private.pem
+  jwt_public_key:
+    file: ./keys/public.pem

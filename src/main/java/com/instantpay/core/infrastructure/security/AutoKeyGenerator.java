@@ -1,4 +1,4 @@
-package com.instantpay.core.infrastructure.security;
+﻿package com.instantpay.core.infrastructure.security;
 
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
@@ -18,20 +18,16 @@ import java.security.PublicKey;
 import java.util.Base64;
 
 /**
- * Gerador automático de chaves RSA para ambientes locais/docker sem chaves pré-existentes.
+ * Gerador automático de chaves RSA para ambientes locais/test sem chaves pré-existentes.
  *
- * <p>Executado apenas nos profiles "local" e "docker" quando as chaves não existem.
- * Em produção, as chaves devem ser geradas externamente e montadas via volume/secret.
- *
- * <p>Utiliza os mesmos {@link JwtProperties} do {@link JwtTokenProvider}, garantindo
- * que as chaves sejam geradas e lidas exatamente no mesmo caminho do filesystem
- * (e não em um "classpath" resolvido para o docbase do Tomcat).
+ * <p>Executado apenas nos profiles "local" e "test" quando as chaves não existem.
+ * Em produção/docker, as chaves devem ser geradas externamente e montadas via volume/secret.
  *
  * @author InstantPay Team
  * @since 1.0.0
  */
 @Component
-@Profile({"local", "docker"})
+@Profile({"local", "test"})
 @RequiredArgsConstructor
 public class AutoKeyGenerator {
 

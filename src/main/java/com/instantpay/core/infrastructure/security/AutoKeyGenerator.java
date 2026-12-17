@@ -1,4 +1,4 @@
-﻿package com.instantpay.core.infrastructure.security;
+package com.instantpay.core.infrastructure.security;
 
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;

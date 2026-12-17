@@ -1,7 +1,7 @@
-#!/bin/sh
+﻿#!/bin/sh
 # ==========================================
 # InstantPay Core - Entrypoint Script
-# Gera chaves RSA automaticamente se não existirem
+# Valida chaves RSA montadas via secret/volume
 # ==========================================
 
 set -e
@@ -10,51 +10,33 @@ KEYS_DIR="/app/keys"
 PRIVATE_KEY="$KEYS_DIR/private.pem"
 PUBLIC_KEY="$KEYS_DIR/public.pem"
 
-# Função para log colorido
+# Função para log
 log_info() {
-    echo -e "\033[1;34m[INFO]\033[0m $1"
+    echo "[INFO] $1"
 }
 
 log_success() {
-    echo -e "\033[1;32m[SUCCESS]\033[0m $1"
+    echo "[SUCCESS] $1"
 }
 
 log_warn() {
-    echo -e "\033[1;33m[WARN]\033[0m $1"
+    echo "[WARN] $1"
 }
 
 log_error() {
-    echo -e "\033[1;31m[ERROR]\033[0m $1"
+    echo "[ERROR] $1"
 }
 
 # Verificar se chaves existem
-if [[ -f "$PRIVATE_KEY" && -f "$PUBLIC_KEY" ]]; then
+if [ -f "$PRIVATE_KEY" ] && [ -f "$PUBLIC_KEY" ]; then
     log_info "Chaves RSA encontradas em $KEYS_DIR"
     log_info "Private key: $(ls -la $PRIVATE_KEY)"
     log_info "Public key: $(ls -la $PUBLIC_KEY)"
 else
-    log_warn "Chaves RSA não encontradas. Gerando automaticamente..."
-    
-    # Criar diretório
-    mkdir -p "$KEYS_DIR"
-    
-    # Gerar par de chaves RSA 2048 bits
-    log_info "Gerando chave privada RSA 2048 bits..."
-    openssl genrsa -out "$PRIVATE_KEY" 2048
-    
-    log_info "Extraindo chave pública..."
-    openssl rsa -in "$PRIVATE_KEY" -pubout -out "$PUBLIC_KEY"
-    
-    # Ajustar permissões
-    chmod 600 "$PRIVATE_KEY"
-    chmod 644 "$PUBLIC_KEY"
-    
-    log_success "Chaves RSA geradas com sucesso!"
-    log_info "Private key: $PRIVATE_KEY"
-    log_info "Public key: $PUBLIC_KEY"
-    
-    # Mostrar fingerprint para verificação
-    openssl rsa -in "$PRIVATE_KEY" -pubout -outform DER | openssl sha256 -binary | base64
+    log_error "Chaves RSA NÃO encontradas em $KEYS_DIR"
+    log_error "Em produção, as chaves devem ser montadas via Secret Manager / Kubernetes Secret / Docker Secret"
+    log_error "Não geramos chaves automaticamente em produção por segurança"
+    exit 1
 fi
 
 # Verificar se as chaves são válidas
@@ -72,6 +54,27 @@ else
     exit 1
 fi
 
+# Verificar tamanho da chave (mínimo 2048 bits)
+KEY_SIZE=$(openssl rsa -in "$PRIVATE_KEY" -text -noout 2>/dev/null | grep "Private-Key:" | sed "s/.*(\([0-9]*\) bit).*/\1/")
+if [ -n "$KEY_SIZE" ] && [ "$KEY_SIZE" -lt 2048 ]; then
+    log_error "Chave RSA com menos de 2048 bits ($KEY_SIZE bits) - insegura!"
+    exit 1
+fi
+
+# Verificar contra fingerprints de chaves comprometidas conhecidas
+# Lista de fingerprints SHA-256 de chaves que NÃO devem ser usadas
+COMPROMISED_FINGERPRINTS="
+"
+CURRENT_FINGERPRINT=$(openssl rsa -in "$PRIVATE_KEY" -pubout -outform DER 2>/dev/null | openssl sha256 -binary | base64)
+for fp in $COMPROMISED_FINGERPRINTS; do
+    if [ "$CURRENT_FINGERPRINT" = "$fp" ]; then
+        log_error "CHAVE COMPROMETIDA DETECTADA! Fingerprint: $CURRENT_FINGERPRINT"
+        log_error "Esta chave consta na lista de chaves comprometidas. Não inicie a aplicação."
+        exit 1
+    fi
+done
+
+log_info "Fingerprint da chave pública (SHA-256): $CURRENT_FINGERPRINT"
 log_info "Iniciando aplicação InstantPay Core..."
 
 # Executar comando original (java -jar app.jar)

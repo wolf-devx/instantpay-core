@@ -65,13 +65,16 @@ fi
 # Lista de fingerprints SHA-256 de chaves que NÃO devem ser usadas
 COMPROMISED_FINGERPRINTS=""
 CURRENT_FINGERPRINT=$(openssl rsa -in "$PRIVATE_KEY" -pubout -outform DER 2>/dev/null | openssl sha256 -binary | base64)
-for fp in $COMPROMISED_FINGERPRINTS; do
-    if [ "$CURRENT_FINGERPRINT" = "$fp" ]; then
-        log_error "CHAVE COMPROMETIDA DETECTADA! Fingerprint: $CURRENT_FINGERPRINT"
-        log_error "Esta chave consta na lista de chaves comprometidas. Não inicie a aplicação."
-        exit 1
-    fi
-done
+# Only iterate if COMPROMISED_FINGERPRINTS is non-empty
+if [ -n "$COMPROMISED_FINGERPRINTS" ]; then
+    for fp in $COMPROMISED_FINGERPRINTS; do
+        if [ "$CURRENT_FINGERPRINT" = "$fp" ]; then
+            log_error "CHAVE COMPROMETIDA DETECTADA! Fingerprint: $CURRENT_FINGERPRINT"
+            log_error "Esta chave consta na lista de chaves comprometidas. Não inicie a aplicação."
+            exit 1
+        fi
+    done
+fi
 
 log_info "Fingerprint da chave pública (SHA-256): $CURRENT_FINGERPRINT"
 log_info "Iniciando aplicação InstantPay Core..."

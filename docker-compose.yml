@@ -1,4 +1,4 @@
-﻿version: '"'"'3.9'"'"'
+version: '3.9'
 
 services:
   # ==========================================
@@ -10,7 +10,7 @@ services:
     environment:
       POSTGRES_DB: instantpay
       POSTGRES_USER: instantpay
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      POSTGRES_PASSWORD: \
     ports:
       - "5432:5432"
     volumes:
@@ -65,7 +65,7 @@ services:
     container_name: instantpay-rabbitmq
     environment:
       RABBITMQ_DEFAULT_USER: instantpay
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?}
+      RABBITMQ_DEFAULT_PASS: \
       RABBITMQ_DEFAULT_VHOST: instantpay
     ports:
       - "5672:5672"    # AMQP
@@ -105,7 +105,7 @@ services:
     volumes:
       - ./src/main/resources/wiremock:/home/wiremock:ro
     healthcheck:
-      test: ["CMD", "sh", "-c", "timeout 1 bash -c '"'"'cat < /dev/null > /dev/tcp/localhost/8080'"'"' || exit 1"]
+      test: ["CMD", "sh", "-c", "timeout 1 bash -c 'cat < /dev/null > /dev/tcp/localhost/8080' || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -151,7 +151,7 @@ services:
       # Database
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/instantpay
       SPRING_DATASOURCE_USERNAME: instantpay
-      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?}
+      SPRING_DATASOURCE_PASSWORD: \
       # Redis
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: 6379
@@ -159,7 +159,7 @@ services:
       SPRING_RABBITMQ_HOST: rabbitmq
       SPRING_RABBITMQ_PORT: 5672
       SPRING_RABBITMQ_USERNAME: instantpay
-      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?}
+      SPRING_RABBITMQ_PASSWORD: \
       SPRING_RABBITMQ_VIRTUAL_HOST: instantpay
       # WireMock (Antifraude)
       APP_ANTIFRAUD_BASE_URL: http://wiremock:8080

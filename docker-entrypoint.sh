@@ -1,4 +1,4 @@
-﻿#!/bin/sh
+#!/bin/sh
 # ==========================================
 # InstantPay Core - Entrypoint Script
 # Valida chaves RSA montadas via secret/volume
@@ -63,8 +63,7 @@ fi
 
 # Verificar contra fingerprints de chaves comprometidas conhecidas
 # Lista de fingerprints SHA-256 de chaves que NÃO devem ser usadas
-COMPROMISED_FINGERPRINTS="
-"
+COMPROMISED_FINGERPRINTS=""
 CURRENT_FINGERPRINT=$(openssl rsa -in "$PRIVATE_KEY" -pubout -outform DER 2>/dev/null | openssl sha256 -binary | base64)
 for fp in $COMPROMISED_FINGERPRINTS; do
     if [ "$CURRENT_FINGERPRINT" = "$fp" ]; then

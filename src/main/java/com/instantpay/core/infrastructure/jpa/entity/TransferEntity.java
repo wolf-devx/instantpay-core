@@ -19,11 +19,15 @@ import java.util.UUID;
  */
 @Entity
 @Table(name = "transfers",
+       uniqueConstraints = {
+           @UniqueConstraint(name = "uk_transfers_payer_idempotency",
+                   columnNames = {"payer_wallet_id", "idempotency_key"})
+       },
        indexes = {
            @Index(name = "idx_transfers_payer_wallet", columnList = "payer_wallet_id"),
            @Index(name = "idx_transfers_payee_wallet", columnList = "payee_wallet_id"),
            @Index(name = "idx_transfers_status", columnList = "status"),
-           @Index(name = "idx_transfers_idempotency_key", columnList = "idempotency_key", unique = true),
+           @Index(name = "idx_transfers_idempotency_key", columnList = "idempotency_key"),
            @Index(name = "idx_transfers_created_at", columnList = "created_at")
        })
 @Getter
@@ -56,7 +60,12 @@ public class TransferEntity {
     @Column(name = "description", length = 500)
     private String description;
 
-    @Column(name = "idempotency_key", nullable = false, unique = true, length = 36)
+    /**
+     * Chave de idempotência da operação. A unicidade é composite
+     * ({@code payer_wallet_id + idempotency_key}): a chave pertence ao par
+     * (pagador, operação).
+     */
+    @Column(name = "idempotency_key", nullable = false, length = 36)
     private String idempotencyKey;
 
     @Enumerated(EnumType.STRING)
@@ -75,6 +84,19 @@ public class TransferEntity {
 
     @Column(name = "failure_reason", length = 500)
     private String failureReason;
+
+    /**
+     * Código estruturado da falha, usado para reconstruir o desfecho no
+     * replay de idempotência sem depender do texto de {@code failure_reason}.
+     */
+    @Column(name = "failure_code", length = 50)
+    private String failureCode;
+
+    @Column(name = "payer_balance_after", precision = 19, scale = 2)
+    private BigDecimal payerBalanceAfter;
+
+    @Column(name = "payee_balance_after", precision = 19, scale = 2)
+    private BigDecimal payeeBalanceAfter;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)

@@ -1,5 +1,3 @@
-version: '3.9'
-
 services:
   # ==========================================
   # PostgreSQL 16 - Banco de Dados Relacional
@@ -10,12 +8,11 @@ services:
     environment:
       POSTGRES_DB: instantpay
       POSTGRES_USER: instantpay
-      POSTGRES_PASSWORD: \
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
     ports:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./init-scripts:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U instantpay -d instantpay"]
       interval: 10s
@@ -65,14 +62,13 @@ services:
     container_name: instantpay-rabbitmq
     environment:
       RABBITMQ_DEFAULT_USER: instantpay
-      RABBITMQ_DEFAULT_PASS: \
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD is required}
       RABBITMQ_DEFAULT_VHOST: instantpay
     ports:
       - "5672:5672"    # AMQP
       - "15672:15672"  # Management UI
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
-      - ./rabbitmq/definitions.json:/etc/rabbitmq/definitions.json:ro
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "check_running"]
       interval: 10s
@@ -151,7 +147,7 @@ services:
       # Database
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/instantpay
       SPRING_DATASOURCE_USERNAME: instantpay
-      SPRING_DATASOURCE_PASSWORD: \
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
       # Redis
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_PORT: 6379
@@ -159,7 +155,7 @@ services:
       SPRING_RABBITMQ_HOST: rabbitmq
       SPRING_RABBITMQ_PORT: 5672
       SPRING_RABBITMQ_USERNAME: instantpay
-      SPRING_RABBITMQ_PASSWORD: \
+      SPRING_RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:?RABBITMQ_PASSWORD is required}
       SPRING_RABBITMQ_VIRTUAL_HOST: instantpay
       # WireMock (Antifraude)
       APP_ANTIFRAUD_BASE_URL: http://wiremock:8080
@@ -173,8 +169,7 @@ services:
       APP_JWT_PRIVATE_KEY_PATH: /run/secrets/jwt_private_key
       APP_JWT_PUBLIC_KEY_PATH: /run/secrets/jwt_public_key
     ports:
-      - "8080:8080"   # Aplicação
-      - "9090:9090"   # Actuator / Prometheus
+      - "8080:8080"   # Aplicação (inclui actuator em /api/actuator)
     secrets:
       - jwt_private_key
       - jwt_public_key

@@ -1,8 +1,5 @@
 package com.instantpay.core.domain.event;
 
-import com.fasterxml.jackson.annotation.JsonCreator;
-import com.fasterxml.jackson.annotation.JsonIgnore;
-import com.fasterxml.jackson.annotation.JsonProperty;
 import com.instantpay.core.domain.model.UserType;
 
 import java.time.Instant;
@@ -29,15 +26,22 @@ public record UserCreatedEvent(
         UUID walletId
 ) implements DomainEvent {
 
-    @JsonCreator
+    /**
+     * Construtor de conveniência: gera a identidade do evento.
+     *
+     * <p>Deliberadamente <strong>não</strong> anotado com {@code @JsonCreator}:
+     * a desserialização usa o construtor canônico do record, preservando
+     * {@code eventId}/{@code occurredAt}/{@code eventType} entre produtor e
+     * consumidor (essenciais para rastreabilidade e deduplicação de e-mails).
+     */
     public UserCreatedEvent(
-            @JsonProperty("userId") UUID userId,
-            @JsonProperty("document") String document,
-            @JsonProperty("email") String email,
-            @JsonProperty("fullName") String fullName,
-            @JsonProperty("type") UserType type,
-            @JsonProperty("walletId") UUID walletId,
-            @JsonProperty("correlationId") String correlationId) {
+            UUID userId,
+            String document,
+            String email,
+            String fullName,
+            UserType type,
+            UUID walletId,
+            String correlationId) {
         this(UUID.randomUUID(), Instant.now(), correlationId, "UserCreatedEvent",
                 userId, document, email, fullName, type, walletId);
     }
@@ -60,11 +64,5 @@ public record UserCreatedEvent(
     @Override
     public String getEventType() {
         return eventType;
-    }
-
-    @Override
-    @JsonIgnore
-    public Object getPayload() {
-        return this;
     }
 }

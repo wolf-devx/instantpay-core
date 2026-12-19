@@ -1,7 +1,7 @@
 package com.instantpay.core.application.service;
 
 import com.instantpay.core.application.port.in.CreateUserUseCase;
-import com.instantpay.core.application.port.out.EventPublisherPort;
+import com.instantpay.core.application.port.out.OutboxPort;
 import com.instantpay.core.domain.event.UserCreatedEvent;
 import com.instantpay.core.domain.exception.InvalidDocumentException;
 import com.instantpay.core.domain.exception.UserAlreadyExistsException;
@@ -28,13 +28,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
 /**
  * Testes unitários para CreateUserService.
  *
  * Cobre: sucesso, duplicidade de documento/email, validação de formato CPF/CNPJ,
- * hash de senha, criação automática de wallet e publicação de evento.
+ * hash de senha, criação automática de wallet e enfileiramento do evento na outbox.
  */
 @ExtendWith(MockitoExtension.class)
 @DisplayName("CreateUserService - Testes Unitários")
@@ -50,13 +51,14 @@ class CreateUserServiceTest {
     private PasswordEncoder passwordEncoder;
 
     @Mock
-    private EventPublisherPort eventPublisher;
+    private OutboxPort outboxPort;
 
     private CreateUserService createUserService;
 
     @BeforeEach
     void setUp() {
-        createUserService = new CreateUserService(userRepository, walletRepository, passwordEncoder, eventPublisher);
+        createUserService = new CreateUserService(
+                userRepository, walletRepository, passwordEncoder, outboxPort);
     }
 
     @Nested
@@ -99,7 +101,10 @@ class CreateUserServiceTest {
 
             verify(userRepository).save(any(User.class));
             verify(walletRepository).save(any(Wallet.class));
-            verify(eventPublisher).publishUserCreated(any(UserCreatedEvent.class));
+
+            // O evento deve ser enfileirado na outbox (publicado ao broker após o commit)
+            verify(outboxPort).enqueue(any(UserCreatedEvent.class),
+                    eq(OutboxPort.Destination.USER_CREATED));
         }
 
         @Test
@@ -273,8 +278,8 @@ class CreateUserServiceTest {
         }
 
         @Test
-        @DisplayName("Deve publicar UserCreatedEvent com correlationId")
-        void shouldPublishUserCreatedEventWithCorrelationId() {
+        @DisplayName("Deve enfileirar UserCreatedEvent com correlationId na outbox")
+        void shouldQueueUserCreatedEventWithCorrelationId() {
             // Given
             CreateUserUseCase.CreateCommonUserCommand command = new CreateUserUseCase.CreateCommonUserCommand(
                     "12345678901", "joao@email.com", "João Silva", "Senha@123"
@@ -293,17 +298,48 @@ class CreateUserServiceTest {
                 return wallet;
             });
 
-            ArgumentCaptor<UserCreatedEvent> eventCaptor = ArgumentCaptor.forClass(UserCreatedEvent.class);
+            ArgumentCaptor<UserCreatedEvent> eventCaptor =
+                    ArgumentCaptor.forClass(UserCreatedEvent.class);
 
             // When
             createUserService.execute(command);
 
             // Then
-            verify(eventPublisher).publishUserCreated(eventCaptor.capture());
+            verify(outboxPort).enqueue(eventCaptor.capture(), eq(OutboxPort.Destination.USER_CREATED));
             UserCreatedEvent event = eventCaptor.getValue();
             assertThat(event.correlationId()).isNotNull();
             assertThat(event.userId()).isNotNull();
             assertThat(event.walletId()).isNotNull();
+            assertThat(event.email()).isEqualTo("joao@email.com");
+        }
+
+        @Test
+        @DisplayName("Falha ao enfileirar na outbox deve reverter o cadastro (atomicidade)")
+        void shouldPropagateOutboxFailure() {
+            // Given
+            CreateUserUseCase.CreateCommonUserCommand command = new CreateUserUseCase.CreateCommonUserCommand(
+                    "12345678901", "joao@email.com", "João Silva", "Senha@123"
+            );
+            when(userRepository.existsByDocument(anyString())).thenReturn(false);
+            when(userRepository.existsByEmail(anyString())).thenReturn(false);
+            when(passwordEncoder.encode(anyString())).thenReturn("hashed");
+            when(userRepository.save(any())).thenAnswer(inv -> {
+                User user = inv.getArgument(0);
+                user.setId(UUID.randomUUID());
+                return user;
+            });
+            when(walletRepository.save(any())).thenAnswer(inv -> {
+                Wallet wallet = inv.getArgument(0);
+                wallet.setId(UUID.randomUUID());
+                return wallet;
+            });
+            doThrow(new IllegalStateException("falha ao gravar outbox"))
+                    .when(outboxPort).enqueue(any(UserCreatedEvent.class), any(OutboxPort.Destination.class));
+
+            // When & Then - a falha na outbox propaga e a transação é revertida
+            assertThatThrownBy(() -> createUserService.execute(command))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageContaining("falha ao gravar outbox");
         }
     }
 }

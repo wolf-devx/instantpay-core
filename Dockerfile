@@ -37,8 +37,8 @@ RUN addgroup -g 1000 -S instantpay && \
 
 WORKDIR /app
 
-# Copiar JAR do stage de build
-COPY --from=builder /app/target/instantpay-core-*.jar app.jar
+# Copiar JAR pré-construído localmente (evita problemas de cache do Docker)
+COPY target/instantpay-core-*.jar app.jar
 
 # Copiar script de entrypoint
 COPY --chown=instantpay:instantpay docker-entrypoint.sh /app/docker-entrypoint.sh
@@ -50,11 +50,14 @@ RUN mkdir -p /app/keys && chown -R instantpay:instantpay /app
 # Mudar para usuário não-root
 USER instantpay:instantpay
 
-# Expor portas
-EXPOSE 8080 9090
+# Expor porta da aplicação (actuator em /api/actuator)
+EXPOSE 8080
 
 # Health check (considera o server.servlet.context-path=/api)
-HEALTHCHECK --interval=30s --timeout=10s --start-period=40s --retries=3 \
+# start-period generoso: a JVM + Hibernate + Flyway levam ~60-120s em
+# ambientes com CPU limitada; sem isso o container seria marcado "unhealthy"
+# antes de o app ficar pronto.
+HEALTHCHECK --interval=30s --timeout=10s --start-period=120s --retries=3 \
     CMD curl -f http://localhost:8080/api/actuator/health/liveness || exit 1
 
 # JVM Options otimizadas para containers

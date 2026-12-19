@@ -140,7 +140,8 @@ Content-Type: application/json
 {
   "walletId": "uuid",
   "balance": 500.00,
-  "previousBalance": 0.00
+  "previousBalance": 0.00,
+  "version": 0
 }
 ```
 
@@ -171,9 +172,12 @@ Authorization: Bearer <access_token>
 ```http
 POST /api/v1/transfers
 Authorization: Bearer <access_token>
-Idempotency-Key: <uuid-v4>
+Idempotency-Key: <uuid>
 Content-Type: application/json
 ```
+
+> O header `Idempotency-Key` é obrigatório. A implementação atual não valida o formato
+> UUID (nem a versão v4) — recomenda-se um UUID v4 único por requisição.
 
 **Request:**
 ```json
@@ -187,7 +191,7 @@ Content-Type: application/json
 **Regras de Negócio:**
 | Regra | Descrição |
 |---|---|
-| **Idempotência** | Header `Idempotency-Key` (UUID) obrigatório. TTL 24h no Redis. |
+| **Idempotência** | Header `Idempotency-Key` (UUID) obrigatório. TTL 24h no Redis (cache de sucesso **e** de falha). |
 | **Perfil** | Usuário MERCHANT **não pode enviar**, apenas receber. |
 | **Saldo** | Pagador deve ter saldo ≥ valor. |
 | **Auto-transferência** | Bloqueado (payer ≠ payee). |
@@ -214,83 +218,32 @@ Content-Type: application/json
 }
 ```
 
-**Response - Idempotência (200 OK - Cached):**
-```json
-{
-  "transferId": "uuid",
-  "payerWalletId": "uuid",
-  "payeeWalletId": "uuid",
-  "amount": 100.00,
-  "description": "Pagamento compra #123",
-  "status": "COMPLETED",
-  "antifraudTransactionId": "uuid",
-  "antifraudReason": "APPROVED",
-  "antifraudRiskScore": 15,
-  "payerNewBalance": 400.00,
-  "payeeNewBalance": 100.00,
-  "createdAt": "2024-01-15T10:30:00Z",
-  "completedAt": "2024-01-15T10:30:01Z"
-}
-```
-> Mesma resposta da primeira requisição, sem reprocessar.
+**Comportamento da Idempotência:**
+
+| Situação | Resposta |
+|---|---|
+| Primeira requisição | Executa e devolve `200 OK` com a `TransferResponse`. |
+| Mesma chave, já **concluída** (cache) | `200 OK` com a mesma resposta, sem reprocessar. |
+| Mesma chave, já **falha** do antifraude (cache) | Replay do erro original (ex.: `422 antifraud-rejected`). |
+| Mesma chave, **em processamento** (requisição concorrente) | `409 Conflict` (`idempotency-conflict`) com header `Retry-After: 1`. |
+| Cache expirado/Redis limpo | Fallback ao banco: a transferência persistida (`transfers.idempotency_key` UNIQUE) reconstrói a resposta original. |
 
 ### Consultar Transferência (Requer Autenticação)
+
+> ⚠️ **Não implementado** — o endpoint retorna `404` (sem corpo) na versão atual.
 
 ```http
 GET /api/v1/transfers/{transferId}
 Authorization: Bearer <access_token>
 ```
 
-**Response (200 OK):**
-```json
-{
-  "transferId": "uuid",
-  "payerWalletId": "uuid",
-  "payeeWalletId": "uuid",
-  "amount": 100.00,
-  "description": "Pagamento compra #123",
-  "status": "COMPLETED",
-  "antifraudTransactionId": "uuid",
-  "antifraudReason": "APPROVED",
-  "antifraudRiskScore": 15,
-  "payerNewBalance": 400.00,
-  "payeeNewBalance": 100.00,
-  "createdAt": "2024-01-15T10:30:00Z",
-  "completedAt": "2024-01-15T10:30:01Z"
-}
-```
-
 ### Listar Transferências (Requer Autenticação)
+
+> ⚠️ **Não implementado** — o endpoint retorna uma página vazia (`content: []`, `totalElements: 0`) na versão atual.
 
 ```http
 GET /api/v1/transfers?page=0&size=20
 Authorization: Bearer <access_token>
-```
-
-**Response (200 OK):**
-```json
-{
-  "content": [
-    {
-      "transferId": "uuid",
-      "payerWalletId": "uuid",
-      "payeeWalletId": "uuid",
-      "amount": 100.00,
-      "description": "Pagamento compra #123",
-      "status": "COMPLETED",
-      "antifraudTransactionId": "uuid",
-      "antifraudReason": "APPROVED",
-      "antifraudRiskScore": 15,
-      "payerNewBalance": 400.00,
-      "payeeNewBalance": 100.00,
-      "createdAt": "2024-01-15T10:30:00Z",
-      "completedAt": "2024-01-15T10:30:01Z"
-    }
-  ],
-  "page": 0,
-  "size": 20,
-  "totalElements": 1
-}
 ```
 
 ---
@@ -323,19 +276,20 @@ Todos os erros seguem o padrão **Problem Details for HTTP APIs (RFC 7807)**.
 | **400** | `missing-header` | Missing Header | Header obrigatório ausente |
 | **400** | `self-transfer-not-allowed` | Self Transfer Not Allowed | Tentativa de transferir para si mesmo |
 | **401** | `unauthorized` | Unauthorized | Token JWT ausente, inválido ou expirado |
-| **401** | `bad-credentials` | Bad Credentials | Documento/senha incorretos no login |
+| **401** | `invalid-credentials` | Invalid Credentials | Documento/senha incorretos no login |
 | **403** | `user-inactive` | User Inactive | Usuário desativado |
 | **403** | `merchant-cannot-send` | Merchant Cannot Send | Usuário MERCHANT tentou enviar transferência |
 | **403** | `access-denied` | Access Denied | Acesso negado (ex: actuator admin) |
 | **404** | `wallet-not-found` | Wallet Not Found | Carteira não encontrada |
 | **404** | `payee-not-found` | Payee Not Found | Recebedor não encontrado |
 | **409** | `user-already-exists` | User Already Exists | CPF/CNPJ ou e-mail já cadastrado |
+| **409** | `idempotency-conflict` | Idempotency Key In Progress | Mesma `Idempotency-Key` ainda em processamento (header `Retry-After: 1`) |
 | **409** | `data-integrity-violation` | Data Integrity Violation | Violação de constraint única |
 | **422** | `insufficient-balance` | Insufficient Balance | Saldo < valor da transferência |
 | **422** | `antifraud-rejected` | Antifraud Rejected | Antifraude negou (valor > R$ 10.000) |
-| **422** | `invalid-amount` | Invalid Amount | Valor ≤ 0 ou fora dos limites |
-| **422** | `invalid-document` | Invalid Document | CPF/CNPJ formato inválido |
-| **502** | `antifraud-unavailable` | Antifraud Unavailable | Serviço antifraude indisponível (Circuit Breaker OPEN) |
+| **400** | `invalid-amount` | Invalid Amount | Valor ≤ 0 ou fora dos limites |
+| **400** | `invalid-document` | Invalid Document | CPF/CNPJ formato inválido |
+| **503** | `antifraud-unavailable` | Antifraud Unavailable | Serviço antifraude indisponível (Circuit Breaker OPEN / erro 5xx) |
 | **504** | `antifraud-timeout` | Antifraud Timeout | Timeout na chamada ao antifraude (> 2s) |
 | **500** | `internal-error` | Internal Server Error | Erro inesperado não tratado |
 
@@ -423,7 +377,6 @@ Todos os erros seguem o padrão **Problem Details for HTTP APIs (RFC 7807)**.
 |---|---|---|
 | Valor mínimo transferência | R$ 0,01 | `app.transfer.min-amount` |
 | Valor máximo transferência | R$ 100.000,00 | `app.transfer.max-amount` |
-| MERCHANT pode enviar | `false` | `app.transfer.merchant-can-send` |
 | TTL Idempotência | 24 horas | `app.idempotency.ttl-hours` |
 | Timeout Antifraude | 2000ms | `app.antifraud.timeout-ms` |
 | Expiração Access Token | 60 min | `app.jwt.access-token-expiration-minutes` |

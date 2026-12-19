@@ -19,12 +19,4 @@ public enum UserType {
     public String getDescription() {
         return description;
     }
-
-    public boolean canSendTransfers() {
-        return this == COMMON;
-    }
-
-    public boolean canReceiveTransfers() {
-        return true; // Ambos podem receber
-    }
 }

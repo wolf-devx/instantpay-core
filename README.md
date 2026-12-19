@@ -19,9 +19,9 @@ Sistemas financeiros modernos enfrentam **quatro desafios simultâneos** que a m
 | Desafio | Solução InstantPay Core |
 |---|---|
 | **Concorrência & Consistência** | Transferências simultâneas da mesma conta sem race conditions, com **Pessimistic Locking ordenado por ID** (eliminação matemática de deadlocks) + versionamento otimista |
-| **Exactly-Once Semantics** | **Idempotência distribuída** via Redis (TTL 24h) — mesma requisição reaparece → resposta cacheada, zero reprocessamento |
+| **Exactly-Once Semantics** | **Idempotência distribuída** via Redis (TTL 24h) — reserva atômica `SET NX`: sucesso/falha cacheados, requisição concorrente → 409, cache expirado → fallback ao banco (`idempotency_key` UNIQUE) |
 | **Resiliência a Falhas Externas** | **Circuit Breaker + Retry Exponencial** (Resilience4j) no antifraude — timeout 2s, 50% failure rate → OPEN → 30s → HALF_OPEN |
-| **Assincronismo Confiável** | **Outbox Pattern nativo** (`@TransactionalEventListener AFTER_COMMIT`) + RabbitMQ com **DLQ + Retry Exponencial** (2s→32s) — evento só publicado se transação commitar |
+| **Assincronismo Confiável** | **Outbox transacional** (evento gravado na transação de negócio, publicado após o commit pelo poller) + RabbitMQ com **DLQ + Retry Exponencial** no listener (2s→32s) |
 
 ---
 
@@ -30,12 +30,12 @@ Sistemas financeiros modernos enfrentam **quatro desafios simultâneos** que a m
 | Recurso | Implementação | Por que Importa |
 |---|---|---|
 | **Zero-Downtime Locks** | `PESSIMISTIC_WRITE` ordenado por `walletId.compareTo()` | Elimina deadlocks circulares em transferências cruzadas A↔B |
-| **Idempotência Real** | Redis `SETNX` + TTL 24h | Garante exactly-once em rede instável, retries de cliente |
+| **Idempotência Real** | Redis `SET NX` (reserva atômica) + cache de sucesso/falha + TTL 24h | Garante exactly-once em rede instável, retries de cliente |
 | **Circuit Breaker** | Resilience4j: sliding window 10, 50% threshold | Protege antifraude de cascata de falhas |
-| **Virtual Threads (Java 21)** | `@Async(virtualThreadExecutor)` + `spring.threads.virtual.enabled` | 10k+ requisições I/O concorrentes sem pool exhaustion |
-| **JWT RS256 Auto-Gerado** | `AutoKeyGenerator` + `docker-entrypoint.sh` | Chaves RSA 2048 bits criadas automaticamente — zero config manual |
+| **Virtual Threads (Java 21)** | `spring.threads.virtual.enabled=true` | 10k+ requisições I/O concorrentes sem pool exhaustion |
+| **JWT RS256** | `AutoKeyGenerator` (local/test) + `docker-entrypoint.sh` (validação) | Chaves RSA 2048 bits geradas automaticamente em `local`/`test`; em Docker, montadas via secrets e validadas na inicialização |
 | **RFC 7807 Errors** | `GlobalExceptionHandler` tipado por exceção de domínio | Erros machine-readable + human-readable, padronizados |
-| **Testcontainers Reais** | PostgreSQL, Redis, RabbitMQ, WireMock em testes | Confiança de produção no CI/CD |
+| **Testcontainers Reais** | PostgreSQL, Redis, RabbitMQ, WireMock, MailHog em testes | Confiança de produção no CI/CD |
 
 ---
 
@@ -84,22 +84,28 @@ graph TB
 
 ---
 
-## 🚀 Quick Start — 2 Comandos
+## 🚀 Quick Start — 3 Comandos
 
 ```bash
 # 1. Clone
 git clone https://github.com/seu-usuario/instantpay-core.git
 cd instantpay-core
 
-# 2. Tudo sobe (chaves RSA geradas automaticamente)
+# 2. Crie o arquivo de ambiente (senhas do Postgres e RabbitMQ)
+cp .env.example .env
+
+# 3. Tudo sobe (as chaves RSA são montadas a partir de ./keys)
 docker-compose up -d --build
 ```
+
+> Sem `.env` o Compose falha com `POSTGRES_PASSWORD is required` /
+> `RABBITMQ_PASSWORD is required` — nenhuma senha está versionada no repositório.
 
 | Serviço | URL | Credenciais |
 |---|---|---|
 | 📚 **Swagger UI** | http://localhost:8080/api/swagger-ui.html | — |
 | 📧 **MailHog (E-mails)** | http://localhost:8025 | — |
-| 🐰 **RabbitMQ Management** | http://localhost:15672 | instantpay / instantpay |
+| 🐰 **RabbitMQ Management** | http://localhost:15672 | instantpay / `RABBITMQ_PASSWORD` |
 | 🔧 **WireMock Admin** | http://localhost:8089/__admin | — |
 | 📊 **Actuator Health** | http://localhost:8080/api/actuator/health | — |
 | 📈 **Prometheus** | http://localhost:8080/api/actuator/prometheus | — |
@@ -156,21 +162,21 @@ curl -X POST http://localhost:8080/api/v1/transfers \
 | 📐 **[ARCHITECTURE.md](docs/ARCHITECTURE.md)** | Clean Architecture, diagramas Mermaid, 7 ADRs (Redis, Locks, Events, DLQ, RFC 7807, JWT, Virtual Threads) |
 | ⚙️ **[SETUP_AND_CONFIG.md](docs/SETUP_AND_CONFIG.md)** | Instalação local/Docker, variáveis de ambiente, perfis Spring, geração RSA, troubleshooting |
 | 📋 **[API_REFERENCE.md](docs/API_REFERENCE.md)** | Todos endpoints, headers, payloads JSON, tabela completa RFC 7807, exemplos cURL |
-| 🧪 **[TESTING_AND_OBSERVABILITY.md](docs/TESTING_AND_OBSERVABILITY.md)** | Testes unitários (Mockito), integração (Testcontainers), concorrência (Virtual Threads), logs JSON, métricas Prometheus, RabbitMQ, WireMock |
+| 🧪 **[TESTING_AND_OBSERVABILITY.md](docs/TESTING_AND_OBSERVABILITY.md)** | Testes unitários (Mockito), integração (Testcontainers), concorrência (Virtual Threads), logs, métricas Prometheus, RabbitMQ, WireMock |
 
 ---
 
 ## 🧪 Qualidade Assegurada
 
 ```bash
-# Testes unitários (Mockito - 34 testes, Testcontainers excluídos)
-./mvnw clean test -DskipITs
+# Testes unitários (Mockito - 91 testes, Testcontainers excluídos)
+./mvnw clean test
 
-# Testes de integração (Testcontainers - PostgreSQL, Redis, RabbitMQ, WireMock reais)
-./mvnw verify -Dtest=FullFlowIntegrationTest
+# Testes de integração (Testcontainers - PostgreSQL, Redis, RabbitMQ, WireMock, MailHog reais)
+./mvnw verify -DskipITs=false
 
 # Teste de concorrência real: 10 Virtual Threads simultâneas
-./mvnw verify -Dtest=FullFlowIntegrationTest#shouldHandleConcurrentTransfersWithPessimisticLocking
+./mvnw verify -DskipITs=false -Dit.test=FullFlowIntegrationTest#shouldHandleConcurrentTransfersWithPessimisticLocking
 ```
 
 **Cobertura de Cenários Críticos:**
@@ -194,18 +200,18 @@ curl -X POST http://localhost:8080/api/v1/transfers \
 | Camada | Tecnologia |
 |---|---|
 | **Language** | Java 21 (Virtual Threads, Records, Pattern Matching) |
-| **Framework** | Spring Boot 3.3 (Web, Data JPA, Security, Actuator, AMQP, Mail, Cache, Validation) |
+| **Framework** | Spring Boot 3.3 (Web, Data JPA, Security, Actuator, AMQP, Mail, Validation) |
 | **Database** | PostgreSQL 16 + Flyway (schema versionado) |
 | **Cache** | Redis 7 (Idempotência TTL 24h) |
 | **Messaging** | RabbitMQ 3.13 (Topic Exchanges, DLQ, Retry Exponencial) |
 | **Mock External API** | WireMock 3.5.4 (Antifraude: aprova ≤10k, nega >10k) |
 | **Email Testing** | MailHog (SMTP + Web UI) |
-| **Security** | Spring Security + JWT RS256 (chaves RSA auto-geradas) |
+| **Security** | Spring Security + JWT RS256 (chaves RSA auto-geradas em local/test) |
 | **API Docs** | SpringDoc OpenAPI 3 (Swagger UI) |
-| **Resilience** | Resilience4j (CircuitBreaker, Retry, TimeLimiter) |
+| **Resilience** | Resilience4j (CircuitBreaker, Retry) |
 | **Testing** | JUnit 5, Mockito, Testcontainers, AssertJ |
 | **Mapping** | MapStruct 1.5 |
-| **Logging** | Logback + JSON (Logstash) + MDC Correlation ID |
+| **Logging** | Logback (console/arquivo) + MDC Correlation ID |
 
 ---
 
@@ -220,8 +226,8 @@ instantpay-core/
 │   └── TESTING_AND_OBSERVABILITY.md
 ├── docker-compose.yml         # 6 serviços (App, PG, Redis, RMQ, WireMock, MailHog)
 ├── Dockerfile                 # Multi-stage, Virtual Threads, entrypoint RSA
-├── docker-entrypoint.sh       # Gera chaves RSA automaticamente no container
-├── pom.xml                    # Dependências + plugins (SpotBugs, Checkstyle, JaCoCo)
+├── docker-entrypoint.sh       # Valida as chaves RSA montadas no container
+├── pom.xml                    # Dependências + plugins (compiler, surefire, failsafe, boot)
 ├── src/
 │   ├── main/java/com/instantpay/core/
 │   │   ├── domain/            # Entidades, Events, Exceptions, Repository Interfaces
@@ -229,7 +235,7 @@ instantpay-core/
 │   │   ├── infrastructure/    # JPA, Security, Messaging, HTTP, Cache, Config
 │   │   └── presentation/      # Controllers, DTOs, RFC 7807 Advice, OpenAPI
 │   └── test/                  # Unit (Mockito) + Integration (Testcontainers)
-└── .github/workflows/ci.yml   # CI/CD: build, test, spotbugs, checkstyle, docker, security
+└── .github/workflows/ci.yml   # CI/CD: build, test (unit + integração), docker, security scan
 ```
 
 ---

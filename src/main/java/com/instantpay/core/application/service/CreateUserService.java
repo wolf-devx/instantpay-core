@@ -3,7 +3,7 @@ package com.instantpay.core.application.service;
 import com.instantpay.core.application.dto.UserResponse;
 import com.instantpay.core.application.port.in.CreateUserCommand;
 import com.instantpay.core.application.port.in.CreateUserUseCase;
-import com.instantpay.core.application.port.out.EventPublisherPort;
+import com.instantpay.core.application.port.out.OutboxPort;
 import com.instantpay.core.domain.event.UserCreatedEvent;
 import com.instantpay.core.domain.exception.InvalidDocumentException;
 import com.instantpay.core.domain.exception.UserAlreadyExistsException;
@@ -29,8 +29,12 @@ import java.util.UUID;
  *   <li>CPF/CNPJ e E-mail devem ser únicos</li>
  *   <li>Senha hasheada com BCrypt</li>
  *   <li>Carteira (Wallet) criada automaticamente com saldo zero</li>
- *   <li>Evento UserCreatedEvent publicado para notificações</li>
+ *   <li>Evento UserCreatedEvent enfileirado na outbox transacional</li>
  * </ul>
+ *
+ * <p>O evento é gravado na outbox dentro da mesma transação do cadastro e
+ * publicado no RabbitMQ depois do commit, pelo poller da outbox. Assim não há
+ * "evento fantasma" em rollback nem perda de evento quando o broker está fora.
  *
  * @author InstantPay Team
  * @since 1.0.0
@@ -44,7 +48,7 @@ public class CreateUserService implements CreateUserUseCase {
     private final UserRepository userRepository;
     private final WalletRepository walletRepository;
     private final PasswordEncoder passwordEncoder;
-    private final EventPublisherPort eventPublisher;
+    private final OutboxPort outboxPort;
 
     @Override
     @Transactional
@@ -87,7 +91,8 @@ public class CreateUserService implements CreateUserUseCase {
         Wallet savedWallet = walletRepository.save(wallet);
         log.debug("Wallet created for user: {} with ID: {}", savedUser.getId(), savedWallet.getId());
 
-        // Publicar evento para notificação de boas-vindas
+        // Enfileirar o evento na outbox (mesma transação do cadastro);
+        // a publicação no broker ocorre após o commit, pelo poller da outbox.
         String correlationId = UUID.randomUUID().toString();
         UserCreatedEvent event = new UserCreatedEvent(
                 savedUser.getId(),
@@ -98,8 +103,8 @@ public class CreateUserService implements CreateUserUseCase {
                 savedWallet.getId(),
                 correlationId
         );
-        eventPublisher.publishUserCreated(event);
-        log.debug("UserCreatedEvent published for user: {}", savedUser.getId());
+        outboxPort.enqueue(event, OutboxPort.Destination.USER_CREATED);
+        log.debug("UserCreatedEvent queued in outbox for user: {}", savedUser.getId());
 
         return mapToResponse(savedUser, savedWallet);
     }

@@ -21,7 +21,8 @@ import java.util.Base64;
  * Gerador automático de chaves RSA para ambientes locais/test sem chaves pré-existentes.
  *
  * <p>Executado apenas nos profiles "local" e "test" quando as chaves não existem.
- * Em produção/docker, as chaves devem ser geradas externamente e montadas via volume/secret.
+ * Em produção/docker, as chaves devem ser geradas externamente e montadas via
+ * volume/secret (validadas pelo {@code docker-entrypoint.sh}).
  *
  * @author InstantPay Team
  * @since 1.0.0
@@ -35,6 +36,12 @@ public class AutoKeyGenerator {
 
     private final JwtProperties properties;
 
+    /**
+     * Gera o par de chaves RSA se ainda não existir.
+     *
+     * <p>Idempotente: chamado tanto pelo ciclo de vida do bean quanto pelo
+     * {@link FileSystemKeyStore} antes de carregar as chaves.
+     */
     @PostConstruct
     public void generateKeysIfMissing() {
         try {

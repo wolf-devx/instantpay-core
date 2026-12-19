@@ -10,25 +10,31 @@
 
 ```mermaid
 graph TB
-    subgraph "Testes Unitários (Rápidos, Isolados, Mockito)"
+    subgraph "Testes Unitários (Rápidos, Isolados, Mockito) — 91 testes"
         UT1[CreateUserServiceTest]
         UT2[DepositServiceTest]
-        UT3[TransferServiceTest<br/>12 cenários]
+        UT3[GetWalletServiceTest]
+        UT4[TransferServiceTest<br/>22 cenários]
+        UT5[IdempotencyServiceTest]
+        UT6[NotificationDeduplicationServiceTest]
+        UT7[AntifraudClientTest / EmailClientTest]
+        UT8[OutboxPublisherTest / OutboxServiceTest]
+        UT9[NotificationConsumerTest]
     end
     
-    subgraph "Testes de Integração (Containers Reais, Testcontainers)"
-        IT1[FullFlowIntegrationTest<br/>8 cenários E2E]
-        IT2[ConcurrencyTest<br/>10 Virtual Threads]
-    end
-    
-    subgraph "Testes de Contrato / API (Opcional)"
-        CT[WireMock Contract Tests]
+    subgraph "Testes de Integração (Containers Reais, Testcontainers) — 11 testes"
+        IT1[FullFlowIntegrationTest<br/>11 cenários E2E<br/>inclui concorrência com 10 Virtual Threads]
     end
     
     UT1 --> IT1
     UT2 --> IT1
     UT3 --> IT1
-    IT1 --> IT2
+    UT4 --> IT1
+    UT5 --> IT1
+    UT6 --> IT1
+    UT7 --> IT1
+    UT8 --> IT1
+    UT9 --> IT1
 ```
 
 ### Cobertura Alvo
@@ -52,18 +58,24 @@ graph TB
 
 # Apenas uma classe
 ./mvnw test -Dtest=TransferServiceTest
-
-# Com relatório de cobertura
-./mvnw test jacoco:report
-# Abrir: target/site/jacoco/index.html
 ```
 
-**O que testa (TransferServiceTest - 12 cenários):**
+> Os testes unitários **não exigem broker**: no profile `unit-test` os listeners do RabbitMQ
+> ficam desligados (`spring.rabbitmq.listener.simple.auto-startup=false`), de modo que a
+> suíte passa mesmo com um RabbitMQ local em execução com credenciais diferentes.
+> O projeto **não** configura o plugin JaCoCo no `pom.xml`; para gerar cobertura é preciso
+> adicionar o plugin (ou usar um agente externo).
+
+**O que testa (TransferServiceTest - 22 cenários):**
 
 | Teste | Cenário |
 |---|---|
 | `shouldProcessCompleteTransferSuccessfully` | Fluxo feliz: aprovação antifraude + débito/crédito |
-| `shouldReturnCachedResponseWhenIdempotencyKeyExists` | Idempotência Redis |
+| `shouldReturnCachedResponseWhenIdempotencyKeyExists` | Idempotência Redis (sucesso cacheado) |
+| `shouldReplayCachedFailure` | Falha do antifraude cacheada é replayada |
+| `shouldReturnConflictWhenIdempotencyKeyIsProcessing` | Chave em `PROCESSING` → 409 |
+| `shouldRecoverCompletedTransferFromDatabase` | Fallback ao banco (cache expirado) |
+| `shouldRecoverFailedTransferFromDatabase` | Fallback ao banco para falha persistida |
 | `shouldRejectWhenPayerIsMerchant` | Bloqueio MERCHANT |
 | `shouldRejectSelfTransfer` | Auto-transferência |
 | `shouldRejectWhenInsufficientBalance` | Saldo insuficiente |
@@ -79,29 +91,38 @@ graph TB
 ### Testes de Integração (Testcontainers)
 
 ```bash
-# Testes de integração (sobem PostgreSQL, Redis, RabbitMQ, WireMock reais)
-./mvnw verify -Dtest=FullFlowIntegrationTest
+# Todos os testes de integração (sobem PostgreSQL, Redis, RabbitMQ, WireMock, MailHog reais)
+./mvnw verify -DskipITs=false
 
-# Ou todos os testes de integração
-./mvnw verify -Dtest=*IntegrationTest
+# Apenas uma classe de integração
+./mvnw verify -DskipITs=false -Dit.test=FullFlowIntegrationTest
 
-# Pular testes unitários (mais rápido)
-./mvnw verify -DskipUnitTests -Dtest=*IntegrationTest
+# Apenas um método
+./mvnw verify -DskipITs=false -Dit.test=FullFlowIntegrationTest#shouldHandleConcurrentTransfersWithPessimisticLocking
 ```
+
+> `-Dtest` é do **Surefire** (unitários); o **Failsafe** usa `-Dit.test`. Os testes de
+> integração ficam fora da fase `test` e rodam na fase `verify` (desabilitados por padrão,
+> habilitados com `-DskipITs=false`).
 
 **Containers Reais Subidos:**
 - PostgreSQL 16 (com schema Flyway)
 - Redis 7
 - RabbitMQ 3.13 Management
 - WireMock 3.5.4 (com mappings de antifraude)
+- MailHog (SMTP + Web UI, para verificar destinatário e corpo dos e-mails)
 
-**Cenários E2E (FullFlowIntegrationTest):**
+**Cenários E2E (FullFlowIntegrationTest - 11 testes):**
 
 | Teste | Descrição |
 |---|---|
 | `shouldCompleteFullFlowWithApprovedTransfer` | Cadastro → Login → Depósito → Transferência ≤ R$ 10k (APROVADA) |
 | `shouldRejectTransferAboveTenThousand` | Transferência > R$ 10k (NEGADA pelo WireMock) |
+| `shouldPersistFailedTransferAndReplayFailure` | Falha persistida e replayada na segunda chamada |
 | `shouldReturnCachedResponseOnDuplicateIdempotencyKey` | Idempotência real Redis |
+| `shouldSendEmailsToRealRecipients` | E-mails enviados aos destinatários reais (pagador e recebedor) |
+| `shouldNotifyOnlyPayerWhenTransferFails` | Em falha, só o pagador é notificado |
+| `shouldPersistEventInOutboxAndPublishAfterCommit` | Evento gravado na outbox e publicado após o commit |
 | `shouldBlockMerchantFromSendingTransfer` | MERCHANT bloqueado |
 | `shouldBlockSelfTransfer` | Auto-transferência bloqueada |
 | `shouldRejectInsufficientBalance` | Saldo insuficiente |
@@ -154,10 +175,10 @@ void shouldHandleConcurrentTransfersWithPessimisticLocking() throws Exception {
 
 ```bash
 # Requer Docker rodando (Testcontainers)
-./mvnw test -Dtest=FullFlowIntegrationTest#shouldHandleConcurrentTransfersWithPessimisticLocking
+./mvnw verify -DskipITs=false -Dit.test=FullFlowIntegrationTest#shouldHandleConcurrentTransfersWithPessimisticLocking
 
 # Ver logs de concorrência
-./mvnw test -Dtest=FullFlowIntegrationTest#shouldHandleConcurrentTransfersWithPessimisticLocking 2>&1 | grep -E "(Successful|Failed|Final balance)"
+./mvnw verify -DskipITs=false -Dit.test=FullFlowIntegrationTest#shouldHandleConcurrentTransfersWithPessimisticLocking 2>&1 | grep -E "(Successful|Failed|Final balance)"
 ```
 
 **Resultado Esperado:**
@@ -171,50 +192,39 @@ Final balance: 5000.00  # 15000 - (10 * 1000)
 
 ## 📊 Observabilidade
 
-### Logs Estruturados (JSON + MDC)
+### Logs (texto + MDC)
 
 **Configuração:** `logback-spring.xml` + `CorrelationIdFilter`
 
-**Formato JSON (Logstash):**
-```json
-{
-  "@timestamp": "2024-01-15T10:30:45.123Z",
-  "level": "INFO",
-  "thread": "http-nio-8080-exec-1",
-  "logger": "c.i.c.p.c.TransferController",
-  "message": "Transfer completed - transferId: abc-123, status: COMPLETED",
-  "correlationId": "req-456-uuid",
-  "application": "instantpay-core",
-  "environment": "docker"
-}
-```
+O Logback atual emite **logs em texto** (appenders de console e arquivo), sem encoder JSON.
+O `CorrelationIdFilter` coloca o `correlationId` no **MDC** durante o processamento da requisição
+e o devolve no header de resposta `X-Correlation-ID`.
 
 **Correlation ID Flow:**
 ```mermaid
 sequenceDiagram
     Client->>API: X-Correlation-ID: abc-123 (ou auto-gerado)
     API->>MDC: MDC.put("correlationId", "abc-123")
-    API->>Logs: Todos logs incluem correlationId
-    API->>Redis: Operações com correlationId
-    API->>RabbitMQ: Headers incluem correlationId
-    API->>WireMock: Header X-Correlation-ID propagado
+    API->>Logs: contexto de log com correlationId (via MDC)
+    API->>Redis: chave de idempotência é independente do correlationId
+    API->>RabbitMQ: correlationId vai no payload do evento de domínio
     API-->>Client: X-Correlation-ID: abc-123 (response header)
 ```
 
 ### Como Inspecionar Logs
 
 ```bash
-# Docker - logs estruturados JSON
-docker-compose logs -f app | jq .
+# Docker - logs da aplicação
+docker-compose logs -f app
 
 # Filtrar por correlationId
-docker-compose logs app | jq 'select(.correlationId == "abc-123")'
+docker-compose logs app | grep "abc-123"
 
 # Filtrar por nível
-docker-compose logs app | jq 'select(.level == "ERROR")'
+docker-compose logs app | grep "ERROR"
 
 # Buscar transferência específica
-docker-compose logs app | jq 'select(.message | contains("transferId"))'
+docker-compose logs app | grep "transferId"
 ```
 
 ### Métricas (Actuator + Prometheus)
@@ -222,12 +232,12 @@ docker-compose logs app | jq 'select(.message | contains("transferId"))'
 **Endpoints:**
 | Endpoint | Descrição |
 |---|---|
-| `/actuator/health` | Health checks (DB, Redis, RabbitMQ, Disk) |
-| `/actuator/health/liveness` | Liveness probe (K8s) |
-| `/actuator/health/readiness` | Readiness probe (K8s) |
-| `/actuator/metrics` | Lista todas métricas |
-| `/actuator/metrics/{name}` | Detalhe de uma métrica |
-| `/actuator/prometheus` | Formato Prometheus (scrape) |
+| `/api/actuator/health` | Health checks (DB, Redis, RabbitMQ, Disk) |
+| `/api/actuator/health/liveness` | Liveness probe (K8s) |
+| `/api/actuator/health/readiness` | Readiness probe (K8s) |
+| `/api/actuator/metrics` | Lista todas métricas |
+| `/api/actuator/metrics/{name}` | Detalhe de uma métrica |
+| `/api/actuator/prometheus` | Formato Prometheus (scrape) |
 
 **Métricas-Chave:**
 
@@ -239,8 +249,10 @@ docker-compose logs app | jq 'select(.message | contains("transferId"))'
 | `resilience4j.retry.calls` | Counter | Tentativas de retry |
 | `jvm.memory.used` | Gauge | Memória heap usada |
 | `jvm.threads.live` | Gauge | Threads ativas (inclui virtual) |
-| `db.pool.active` | Gauge | Conexões HikariCP ativas |
-| `db.pool.idle` | Gauge | Conexões HikariCP ociosas |
+| `hikaricp.connections.active` | Gauge | Conexões HikariCP ativas |
+| `hikaricp.connections.idle` | Gauge | Conexões HikariCP ociosas |
+| `hikaricp.connections.max` | Gauge | Limite de conexões do pool |
+| `instantpay.notifications.dlq.messages` | Counter | Mensagens que esgotaram o retry e foram para a DLQ |
 
 **Exemplo Prometheus Query:**
 ```promql
@@ -268,7 +280,8 @@ rate(resilience4j_retry_calls_total{name="antifraud",result="retry"}[5m])
     {"title": "Circuit Breaker State", "targets": [{"expr": "resilience4j_circuitbreaker_state"}]},
     {"title": "Retry Attempts", "targets": [{"expr": "rate(resilience4j_retry_calls_total[5m])"}]},
     {"title": "JVM Memory", "targets": [{"expr": "jvm_memory_used_bytes / jvm_memory_max_bytes"}]},
-    {"title": "DB Pool Usage", "targets": [{"expr": "db_pool_active / db_pool_max"}]},
+    {"title": "DB Pool Usage", "targets": [{"expr": "hikaricp_connections_active / hikaricp_connections_max"}]},
+    {"title": "DLQ Messages", "targets": [{"expr": "increase(instantpay_notifications_dlq_messages_total[1h])"}]},
     {"title": "Virtual Threads", "targets": [{"expr": "jvm_threads_live"}]}
   ]
 }
@@ -296,11 +309,15 @@ curl -u instantpay:instantpay http://localhost:15672/api/queues | jq '.[] | {nam
 
 | Fila | Propósito | Mensagens Esperadas |
 |---|---|---|
-| `transfer.completed` | Eventos de transferência (success + failed) | 1 por transferência |
-| `notification.email.send` | E-mails a enviar | 2 por transferência (payer + payee) |
-| `notification.email.send.retry` | Retry com TTL 30s | Apenas durante falhas |
+| `transfer.completed` | Eventos de transferência (`transfer.completed` + `transfer.failed`) | 1 por transferência |
+| `notification.email.send` | Evento `UserCreatedEvent` (e-mail de boas-vindas) | 1 por usuário criado |
 | `transfer.completed.dlq` | Dead letter transfer events | 0 (se tudo OK) |
 | `notification.email.send.dlq` | Dead letter emails | 0 (se tudo OK) |
+
+> Não há fila de retry: o retry acontece no listener container (5 tentativas). O
+> `DeadLetterConsumer` consome as DLQs e registra log estruturado + incrementa a métrica
+> `instantpay.notifications.dlq.messages` — por isso a contagem da fila pode voltar a zero.
+> Não existe reprocessamento automático documentado.
 
 ### Testar Falha de E-mail (DLQ)
 
@@ -310,10 +327,11 @@ docker-compose stop mailhog
 
 # 2. Fazer transferência (gera evento no RabbitMQ)
 # 3. Aguardar retries (5 tentativas: 2s, 4s, 8s, 16s, 32s = ~62s)
-# 4. Verificar DLQ
-curl -u instantpay:instantpay http://localhost:15672/api/queues/%2F/notification.email.send.dlq | jq .messages
+# 4. Verificar o log de dead-letter e a métrica
+docker-compose logs app | grep "Dead-lettered message received"
+curl -u instantpay:instantpay http://localhost:8080/api/actuator/metrics/instantpay.notifications.dlq.messages | jq .
 
-# 5. Reiniciar MailHog e reprocessar (manual via UI ou script)
+# 5. Reiniciar MailHog
 docker-compose start mailhog
 ```
 
@@ -378,20 +396,20 @@ curl http://localhost:8080/api/actuator/metrics/resilience4j.retry.calls
 # SELECT * FROM wallets WHERE id = '...';
 
 # 3. Rodar teste de concorrência isolado
-./mvnw test -Dtest=FullFlowIntegrationTest#shouldHandleConcurrentTransfersWithPessimisticLocking
+./mvnw verify -DskipITs=false -Dit.test=FullFlowIntegrationTest#shouldHandleConcurrentTransfersWithPessimisticLocking
 ```
 
 ### E-mail Não Chega no MailHog
 
 ```bash
-# 1. Verificar fila notification.email.send
-curl -u instantpay:instantpay http://localhost:15672/api/queues/%2F/notification.email.send
+# 1. Verificar fila transfer.completed (e-mails de transferência)
+curl -u instantpay:instantpay http://localhost:15672/api/queues/instantpay/transfer.completed
 
 # 2. Verificar consumer rodando
 docker-compose logs app | grep -i "notification\|email\|rabbit"
 
 # 3. Verificar DLQ
-curl -u instantpay:instantpay http://localhost:15672/api/queues/%2F/notification.email.send.dlq
+curl -u instantpay:instantpay http://localhost:15672/api/queues/instantpay/notification.email.send.dlq
 
 # 4. Acessar MailHog UI diretamente
 # http://localhost:8025
@@ -421,10 +439,10 @@ hey -n 1000 -c 50 -m POST \
 
 ## ✅ Checklist de Validação de Observabilidade
 
-- [ ] Logs JSON com `correlationId` aparecem no `docker-compose logs -f app | jq .`
+- [ ] Logs de texto com `correlationId` (MDC) aparecem no `docker-compose logs -f app`
 - [ ] `X-Correlation-ID` propagado no response header
-- [ ] `/actuator/health` retorna `UP` com checks: db, redis, rabbit, disk
-- [ ] `/actuator/prometheus` expõe métricas `http_server_requests`, `resilience4j.*`, `jvm.*`
+- [ ] `/api/actuator/health` retorna `UP` com checks: db, redis, rabbit, disk
+- [ ] `/api/actuator/prometheus` expõe métricas `http_server_requests`, `resilience4j.*`, `jvm.*`, `instantpay_notifications_dlq_messages_total`
 - [ ] RabbitMQ Management UI mostra filas com mensagens processadas
 - [ ] WireMock Admin UI mostra requests de antifraude recebidos
 - [ ] MailHog UI mostra e-mails de transferência (sucesso + falha)

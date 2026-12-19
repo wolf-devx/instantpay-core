@@ -1,8 +1,6 @@
 package com.instantpay.core.infrastructure.jpa.mapper;
 
-import com.instantpay.core.domain.model.User;
 import com.instantpay.core.domain.model.Wallet;
-import com.instantpay.core.infrastructure.jpa.entity.UserEntity;
 import com.instantpay.core.infrastructure.jpa.entity.WalletEntity;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;

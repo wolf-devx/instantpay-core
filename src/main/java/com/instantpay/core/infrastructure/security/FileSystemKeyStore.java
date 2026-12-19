@@ -4,17 +4,16 @@ import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 import io.jsonwebtoken.io.Decoders;
+
 import java.io.File;
-import java.io.FileOutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.KeyFactory;
-import java.security.KeyPair;
-import java.security.KeyPairGenerator;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.security.spec.PKCS8EncodedKeySpec;
@@ -28,23 +27,26 @@ import java.util.UUID;
 /**
  * Implementação de {@link KeyStorePort} baseada em sistema de arquivos.
  *
- * <p>Carrega chaves de arquivos PEM. Em perfis de desenvolvimento/teste,
- * gera chaves automaticamente se não existirem.
+ * <p>Carrega chaves de arquivos PEM. Nos perfis de desenvolvimento/teste
+ * ({@code local}/{@code test}), as chaves ausentes são geradas automaticamente
+ * pelo {@link AutoKeyGenerator} antes do carregamento.
  *
- * <p>Em produção, recomenda-se usar {@link VaultKeyStore} ou implementação
- * baseada em KMS/HSM.
+ * <p>No perfil {@code docker}/produção, as chaves devem estar previamente
+ * montadas (Docker Secrets, Kubernetes Secret, Vault, KMS/HSM) e validadas pelo
+ * {@code docker-entrypoint.sh} — esta classe apenas as carrega, sem gerá-las.
  *
  * @author InstantPay Team
  * @since 1.0.0
  */
 @Component
-@Profile({"local", "test"})
+@Profile({"local", "test", "docker"})
 @RequiredArgsConstructor
 public class FileSystemKeyStore implements KeyStorePort {
 
     private static final Logger log = LoggerFactory.getLogger(FileSystemKeyStore.class);
 
     private final JwtProperties properties;
+    private final ObjectProvider<AutoKeyGenerator> autoKeyGenerator;
 
     private volatile PrivateKeyEntry activePrivateKey;
     private volatile List<PublicKeyEntry> activePublicKeys;
@@ -61,11 +63,16 @@ public class FileSystemKeyStore implements KeyStorePort {
             File privateKeyFile = privateKeyPath.toAbsolutePath().toFile();
             File publicKeyFile = publicKeyPath.toAbsolutePath().toFile();
 
-            // Se chaves não existem, gerar automaticamente (apenas dev/test)
-            if (!privateKeyFile.exists() || !publicKeyFile.exists()) {
-                log.warn("Chaves RSA não encontradas em {}. Gerando automaticamente para perfil de desenvolvimento...",
-                        privateKeyFile.getParentFile());
-                generateKeys(privateKeyFile, publicKeyFile);
+            // Em dev/test, garante a existência das chaves antes de carregá-las.
+            // Em produção (docker) não há gerador: as chaves devem estar montadas.
+            AutoKeyGenerator generator = autoKeyGenerator.getIfAvailable();
+            if (generator != null) {
+                generator.generateKeysIfMissing();
+            } else if (!privateKeyFile.exists() || !publicKeyFile.exists()) {
+                throw new IllegalStateException(String.format(
+                        "Chaves RSA não encontradas em %s e %s. Em produção as chaves devem ser "
+                                + "montadas externamente (Docker Secret, Kubernetes Secret, Vault).",
+                        privateKeyFile.getAbsolutePath(), publicKeyFile.getAbsolutePath()));
             }
 
             // Carregar chave privada
@@ -98,46 +105,6 @@ public class FileSystemKeyStore implements KeyStorePort {
         } catch (Exception e) {
             log.error("Failed to load JWT keys from filesystem", e);
             throw new IllegalStateException("Could not load JWT keys from filesystem", e);
-        }
-    }
-
-    private void generateKeys(File privateKeyFile, File publicKeyFile) throws Exception {
-        File keysDir = privateKeyFile.getParentFile();
-        if (!keysDir.exists() && !keysDir.mkdirs()) {
-            throw new IllegalStateException("Não foi possível criar o diretório de chaves: " + keysDir);
-        }
-
-        KeyPairGenerator keyGen = KeyPairGenerator.getInstance("RSA");
-        keyGen.initialize(2048);
-        KeyPair keyPair = keyGen.generateKeyPair();
-
-        PrivateKey privateKey = keyPair.getPrivate();
-        PublicKey publicKey = keyPair.getPublic();
-
-        // Salvar chave privada (PKCS#8)
-        try (FileOutputStream fos = new FileOutputStream(privateKeyFile)) {
-            String privateKeyPem = "-----BEGIN PRIVATE KEY-----\n" +
-                    Base64.getEncoder().encodeToString(privateKey.getEncoded()) +
-                    "\n-----END PRIVATE KEY-----";
-            fos.write(privateKeyPem.getBytes());
-        }
-
-        // Salvar chave pública (X.509)
-        try (FileOutputStream fos = new FileOutputStream(publicKeyFile)) {
-            String publicKeyPem = "-----BEGIN PUBLIC KEY-----\n" +
-                    Base64.getEncoder().encodeToString(publicKey.getEncoded()) +
-                    "\n-----END PUBLIC KEY-----";
-            fos.write(publicKeyPem.getBytes());
-        }
-
-        // Permissões (apenas Unix-like)
-        if (File.separatorChar == '/') {
-            privateKeyFile.setReadable(true, false);
-            privateKeyFile.setWritable(true, false);
-            privateKeyFile.setExecutable(false, false);
-            publicKeyFile.setReadable(true, false);
-            publicKeyFile.setWritable(true, false);
-            publicKeyFile.setExecutable(false, false);
         }
     }
 

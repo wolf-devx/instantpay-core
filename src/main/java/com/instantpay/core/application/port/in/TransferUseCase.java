@@ -30,7 +30,7 @@ public interface TransferUseCase {
      * @param idempotencyKey chave de idempotência (header)
      * @param userId ID do usuário autenticado (pagador)
      * @return resposta da transferência
-     * @throws IdempotencyKeyAlreadyExistsException se chave já processada
+     * @throws IdempotencyConflictException se a mesma chave ainda estiver em processamento
      * @throws MerchantCannotSendException se pagador for MERCHANT
      * @throws InsufficientBalanceException se saldo insuficiente
      * @throws SelfTransferNotAllowedException se pagador == recebedor

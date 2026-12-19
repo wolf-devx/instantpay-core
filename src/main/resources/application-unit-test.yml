@@ -38,6 +38,12 @@ spring:
     virtual-host: /
     username: guest
     password: guest
+    # Testes unitários não precisam de broker: os listeners ficam desligados
+    # para que o contexto suba mesmo com um RabbitMQ local em execução
+    # (credenciais diferentes causariam ACCESS_REFUSED fatal no startup).
+    listener:
+      simple:
+        auto-startup: false
 
   mail:
     host: localhost
@@ -52,3 +58,5 @@ app:
     public-key-path: keys/public.pem
   idempotency:
     ttl-hours: 1
+  rate-limit:
+    enabled: false

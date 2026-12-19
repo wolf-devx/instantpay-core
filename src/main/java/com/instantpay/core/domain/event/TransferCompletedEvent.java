@@ -1,9 +1,5 @@
 package com.instantpay.core.domain.event;
 
-import com.fasterxml.jackson.annotation.JsonCreator;
-import com.fasterxml.jackson.annotation.JsonIgnore;
-import com.fasterxml.jackson.annotation.JsonProperty;
-
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.UUID;
@@ -30,23 +26,34 @@ public record TransferCompletedEvent(
         String description,
         String payerDocument,
         String payeeDocument,
+        String payerEmail,
+        String payeeEmail,
         Instant completedAt
 ) implements DomainEvent {
 
-    @JsonCreator
+    /**
+     * Construtor de conveniência: gera a identidade do evento.
+     *
+     * <p>Deliberadamente <strong>não</strong> anotado com {@code @JsonCreator}:
+     * a desserialização usa o construtor canônico do record, preservando
+     * {@code eventId}/{@code occurredAt}/{@code eventType} entre produtor e
+     * consumidor (essenciais para rastreabilidade e deduplicação de e-mails).
+     */
     public TransferCompletedEvent(
-            @JsonProperty("transferId") UUID transferId,
-            @JsonProperty("payerWalletId") UUID payerWalletId,
-            @JsonProperty("payeeWalletId") UUID payeeWalletId,
-            @JsonProperty("amount") BigDecimal amount,
-            @JsonProperty("description") String description,
-            @JsonProperty("payerDocument") String payerDocument,
-            @JsonProperty("payeeDocument") String payeeDocument,
-            @JsonProperty("completedAt") Instant completedAt,
-            @JsonProperty("correlationId") String correlationId) {
+            UUID transferId,
+            UUID payerWalletId,
+            UUID payeeWalletId,
+            BigDecimal amount,
+            String description,
+            String payerDocument,
+            String payeeDocument,
+            String payerEmail,
+            String payeeEmail,
+            Instant completedAt,
+            String correlationId) {
         this(UUID.randomUUID(), Instant.now(), correlationId, "TransferCompletedEvent",
                 transferId, payerWalletId, payeeWalletId, amount, description,
-                payerDocument, payeeDocument, completedAt);
+                payerDocument, payeeDocument, payerEmail, payeeEmail, completedAt);
     }
 
     @Override
@@ -67,11 +74,5 @@ public record TransferCompletedEvent(
     @Override
     public String getEventType() {
         return eventType;
-    }
-
-    @Override
-    @JsonIgnore
-    public Object getPayload() {
-        return this;
     }
 }

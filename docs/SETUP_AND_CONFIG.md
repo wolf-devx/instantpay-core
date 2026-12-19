@@ -4,21 +4,28 @@
 
 ---
 
-## 🚀 Quick Start (2 Comandos)
+## 🚀 Quick Start (3 Comandos)
 
 ```bash
 # 1. Clone e entre no diretório
 git clone https://github.com/seu-usuario/instantpay-core.git
 cd instantpay-core
 
-# 2. Suba tudo (chaves RSA geradas automaticamente)
+# 2. Crie o arquivo de ambiente (senhas do Postgres e RabbitMQ)
+cp .env.example .env
+
+# 3. Suba tudo (as chaves RSA são montadas a partir de ./keys)
 docker-compose up -d --build
 ```
+
+> O `docker-compose` **falha na inicialização** se `POSTGRES_PASSWORD` ou `RABBITMQ_PASSWORD`
+> não estiverem definidas (sintaxe `${VAR:?mensagem}`). Edite o `.env` conforme necessário —
+> o arquivo é ignorado pelo Git.
 
 **Pronto!** Acesse:
 - 📚 **Swagger UI:** http://localhost:8080/api/swagger-ui.html
 - 📧 **MailHog:** http://localhost:8025
-- 🐰 **RabbitMQ Management:** http://localhost:15672 (instantpay/instantpay)
+- 🐰 **RabbitMQ Management:** http://localhost:15672 (instantpay / senha definida em `RABBITMQ_PASSWORD`)
 - 🔧 **WireMock Admin:** http://localhost:8089/__admin
 - 📊 **Actuator Health:** http://localhost:8080/api/actuator/health
 
@@ -30,11 +37,26 @@ docker-compose up -d --build
 - Docker Engine 24+
 - Docker Compose v2+ (plugin `docker compose`)
 
+### Variáveis obrigatórias
+
+O Compose exige as variáveis abaixo (via `.env`, copie de `.env.example`):
+
+| Variável | Uso |
+|---|---|
+| `POSTGRES_PASSWORD` | Senha do PostgreSQL (usuário `instantpay`) |
+| `RABBITMQ_PASSWORD` | Senha do RabbitMQ (usuário `instantpay`, vhost `instantpay`) |
+
+Nenhuma senha está versionada no repositório: `docker compose config` falha com
+`POSTGRES_PASSWORD is required` (ou `RABBITMQ_PASSWORD is required`) se alguma faltar.
+
+> A topologia do RabbitMQ (exchanges, filas, bindings e DLQs) é declarada pela própria
+> aplicação em `RabbitMQConfig` — não há arquivo de definitions para provisionar.
+
 ### Serviços Iniciados
 
 | Serviço | Container | Porta Host | Porta Container | Healthcheck |
 |---|---|---|---|---|
-| **App** | instantpay-app | 8080, 9090 | 8080, 9090 | `/actuator/health/liveness` |
+| **App** | instantpay-app | 8080 | 8080 | `/api/actuator/health/liveness` |
 | **PostgreSQL** | instantpay-postgres | 5432 | 5432 | `pg_isready` |
 | **Redis** | instantpay-redis | 6379 | 6379 | `redis-cli ping` |
 | **RabbitMQ** | instantpay-rabbitmq | 5672, 15672 | 5672, 15672 | `rabbitmq-diagnostics` |
@@ -80,13 +102,16 @@ docker-compose down -v && docker-compose up -d --build
 
 ### Pré-requisitos
 - Java 21 (Temurin/OpenJDK)
-- Maven 3.9+
-- PostgreSQL 16 local
+- Maven 3.9+ (ou use o `./mvnw`)
 - Redis 7 local
 - RabbitMQ 3.13 local
 - WireMock 3.5.4 local (opcional - pode usar o do Docker)
 
-### 1. Banco de Dados (PostgreSQL)
+> No profile `local` o banco é **H2 em memória** (`jdbc:h2:mem:testdb`, `ddl-auto=create-drop`,
+> Flyway desabilitado) — não é necessário instalar PostgreSQL. PostgreSQL é obrigatório
+> para o profile `docker` e para a base de produção.
+
+### 1. Banco de Dados (PostgreSQL — apenas para Docker/produção)
 
 ```bash
 # Criar database e usuário
@@ -145,15 +170,10 @@ docker run -d --name mailhog-local \
 ### 5. Build e Execução da Aplicação
 
 ```bash
-# Gerar chaves RSA (necessário para JWT)
-mkdir -p keys
-openssl genrsa -out keys/private.pem 2048
-openssl rsa -in keys/private.pem -pubout -out keys/public.pem
-
 # Build
 ./mvnw clean package -DskipTests
 
-# Run com profile local
+# Run com profile local (H2 em memória; chaves RSA geradas automaticamente)
 java -jar target/instantpay-core-*.jar \
   --spring.profiles.active=local
 ```
@@ -164,45 +184,54 @@ java -jar target/instantpay-core-*.jar \
 
 ### Aplicação (App)
 
-| Variável | Padrão | Descrição |
-|---|---|---|
-| `SPRING_PROFILES_ACTIVE` | `docker` | Profiles ativos: `local`, `docker`, `test` |
-| `SPRING_DATASOURCE_URL` | `jdbc:postgresql://postgres:5432/instantpay` | JDBC URL do PostgreSQL |
-| `SPRING_DATASOURCE_USERNAME` | `instantpay` | Usuário do banco |
-| `SPRING_DATASOURCE_PASSWORD` | `instantpay` | Senha do banco |
-| `SPRING_DATA_REDIS_HOST` | `redis` | Host do Redis |
-| `SPRING_DATA_REDIS_PORT` | `6379` | Porta do Redis |
-| `SPRING_RABBITMQ_HOST` | `rabbitmq` | Host do RabbitMQ |
-| `SPRING_RABBITMQ_PORT` | `5672` | Porta AMQP |
-| `SPRING_RABBITMQ_USERNAME` | `instantpay` | Usuário RabbitMQ |
-| `SPRING_RABBITMQ_PASSWORD` | `instantpay` | Senha RabbitMQ |
-| `SPRING_RABBITMQ_VIRTUAL_HOST` | `instantpay` | Virtual host |
-| `SPRING_MAIL_HOST` | `mailhog` | Host SMTP (MailHog) |
-| `SPRING_MAIL_PORT` | `1025` | Porta SMTP |
-| `APP_ANTIFRAUD_BASE_URL` | `http://wiremock:8080` | Base URL do WireMock |
-| `APP_ANTIFRAUD_TIMEOUT_MS` | `2000` | Timeout HTTP para antifraude |
-| `APP_JWT_PRIVATE_KEY_PATH` | `/app/keys/private.pem` | Caminho chave privada RSA |
-| `APP_JWT_PUBLIC_KEY_PATH` | `/app/keys/public.pem` | Caminho chave pública RSA |
+> Valores abaixo: **padrão do código** (`application.yml`) e **valor usado pelo Docker Compose**.
+
+| Variável | Padrão do código | Docker Compose | Descrição |
+|---|---|---|---|
+| `SPRING_PROFILES_ACTIVE` | `local` | `docker` | Profiles disponíveis: `local`, `docker`, `test`, `unit-test` |
+| `SPRING_DATASOURCE_URL` | `jdbc:postgresql://localhost:5432/instantpay` | `jdbc:postgresql://postgres:5432/instantpay` | JDBC URL do PostgreSQL (profile `local` usa H2) |
+| `SPRING_DATASOURCE_USERNAME` | `instantpay` | `instantpay` | Usuário do banco |
+| `SPRING_DATASOURCE_PASSWORD` | `instantpay` | `${POSTGRES_PASSWORD}` | Senha do banco |
+| `SPRING_DATA_REDIS_HOST` | `localhost` | `redis` | Host do Redis |
+| `SPRING_DATA_REDIS_PORT` | `6379` | `6379` | Porta do Redis |
+| `SPRING_RABBITMQ_HOST` | `localhost` | `rabbitmq` | Host do RabbitMQ |
+| `SPRING_RABBITMQ_PORT` | `5672` | `5672` | Porta AMQP |
+| `SPRING_RABBITMQ_USERNAME` | `instantpay` | `instantpay` | Usuário RabbitMQ |
+| `SPRING_RABBITMQ_PASSWORD` | `instantpay` | `${RABBITMQ_PASSWORD}` | Senha RabbitMQ |
+| `SPRING_RABBITMQ_VIRTUAL_HOST` | `instantpay` | `instantpay` | Virtual host |
+| `SPRING_MAIL_HOST` | `localhost` | `mailhog` | Host SMTP (MailHog) |
+| `SPRING_MAIL_PORT` | `1025` | `1025` | Porta SMTP |
+| `APP_ANTIFRAUD_BASE_URL` | `http://localhost:8089` | `http://wiremock:8080` | Base URL do WireMock |
+| `APP_ANTIFRAUD_TIMEOUT_MS` | `2000` | `2000` | Timeout HTTP para antifraude |
+| `APP_JWT_PRIVATE_KEY_PATH` | `keys/private.pem` | `/run/secrets/jwt_private_key` | Caminho chave privada RSA |
+| `APP_JWT_PUBLIC_KEY_PATH` | `keys/public.pem` | `/run/secrets/jwt_public_key` | Caminho chave pública RSA |
 
 ### Perfis Spring
 
-#### `local` (Desenvolvimento Local)
+#### `local` (Desenvolvimento Local — padrão)
 ```yaml
 # application-local.yml
 spring:
   datasource:
-    url: jdbc:postgresql://localhost:5432/instantpay
-    hikari:
-      maximum-pool-size: 10
+    url: jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    driver-class-name: org.h2.Driver
   jpa:
+    hibernate:
+      ddl-auto: create-drop
     show-sql: true
+  flyway:
+    enabled: false
   data:
     redis:
       host: localhost
   rabbitmq:
     host: localhost
+    virtual-host: /
+    username: guest
+    password: guest
   mail:
     host: localhost
+    port: 1025
 app:
   antifraud:
     base-url: http://localhost:8089
@@ -213,7 +242,7 @@ app:
 
 #### `docker` (Produção/Docker Compose)
 ```yaml
-# application-docker.yml (ativado automaticamente no docker-compose)
+# application-docker.yml (ativado pelo docker-compose)
 spring:
   datasource:
     url: jdbc:postgresql://postgres:5432/instantpay
@@ -231,20 +260,17 @@ app:
     base-url: http://wiremock:8080
 ```
 
-#### `test` (Testes Automatizados)
+#### `test` (Testes de Integração — Testcontainers)
 ```yaml
-# application-test.yml (Testcontainers)
+# application-test.yml
 spring:
   datasource:
     url: jdbc:tc:postgresql:16:///instantpay  # Testcontainers JDBC URL
-  data:
-    redis:
-      host: localhost
-  rabbitmq:
-    host: localhost
-    virtual-host: /
-    username: guest
-    password: guest
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true
 app:
   antifraud:
     base-url: http://localhost:8089
@@ -253,28 +279,55 @@ app:
     ttl-hours: 1  # TTL menor para testes
 ```
 
+> O `TestcontainersConfig` sobe PostgreSQL, Redis, RabbitMQ, WireMock e MailHog e injeta as
+> URLs/portas reais via `@DynamicPropertySource` — os hosts `localhost` do YAML são apenas
+> o valor inicial e são sobrescritos em tempo de execução.
+
+#### `unit-test` (Testes Unitários)
+```yaml
+# application-unit-test.yml
+spring:
+  datasource:
+    url: jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+  flyway:
+    enabled: false
+  rabbitmq:
+    listener:
+      simple:
+        auto-startup: false   # testes unitários não precisam de broker
+```
+
+> Os listeners do RabbitMQ ficam **desligados** neste profile: os testes unitários não
+> dependem de broker e, com um RabbitMQ local em execução (credenciais diferentes), a
+> autenticação falharia de forma fatal no startup do container de listener.
+> Para os testes de integração use o profile `test` (Testcontainers).
+
 ---
 
 ## 🔐 Geração de Chaves RSA (JWT)
 
-### Automática (Docker / Profile Local)
+### Automática (Profiles `local` e `test`)
 
-O projeto inclui **duas mecanismos automáticos**:
+O `AutoKeyGenerator` (Spring Bean, profiles `local`/`test`) gera as chaves automaticamente
+quando elas ainda não existem:
 
-1. **`docker-entrypoint.sh`** - Executado no container antes do app:
-   ```bash
-   # Verifica se /app/keys/private.pem e public.pem existem
-   # Se não, gera com openssl genrsa 2048
-   ```
+```java
+@PostConstruct
+public void generateKeysIfMissing() {
+    // Gera chaves via KeyPairGenerator se os arquivos não existirem
+    // Salva em formato PKCS#8 (private) e X.509 (public)
+}
+```
 
-2. **`AutoKeyGenerator`** (Spring Bean, profiles `local`/`docker`):
-   ```java
-   @PostConstruct
-   public void generateKeysIfMissing() {
-       // Gera chaves via KeyPairGenerator se arquivos não existirem
-       // Salva em formato PKCS#8 (private) e X.509 (public)
-   }
-   ```
+### Docker (validação de secrets montados)
+
+No profile `docker` as chaves **não são geradas pela aplicação**: devem ser montadas
+(via Docker secrets, no Compose em `/run/secrets/jwt_private_key` e
+`/run/secrets/jwt_public_key`). O `docker-entrypoint.sh` apenas as valida e aborta a
+inicialização se estiverem ausentes ou inválidas.
 
 ### Manual (Se Necessário)
 
@@ -311,8 +364,7 @@ MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA...
 
 | Serviço | Porta | Protocolo | Uso |
 |---|---|---|---|
-| **App HTTP** | 8080 | HTTP/1.1 | REST API |
-| **App Actuator** | 9090 | HTTP/1.1 | Health, Metrics, Prometheus |
+| **App HTTP** | 8080 | HTTP/1.1 | REST API (`/api/v1/**`) e Actuator (`/api/actuator/**`) |
 | **PostgreSQL** | 5432 | TCP | Database |
 | **Redis** | 6379 | TCP | Cache/Idempotência |
 | **RabbitMQ AMQP** | 5672 | AMQP 0.9.1 | Mensageria |
@@ -338,25 +390,27 @@ docker-compose logs postgres
 
 ### Erro "Invalid key spec" / "Could not load JWT keys"
 ```bash
-# Verificar se chaves existem no container
-docker-compose exec app ls -la /app/keys/
+# Verificar se os secrets foram montados no container
+docker-compose exec app ls -la /run/secrets/
 
-# Se não existirem, o entrypoint deveria ter gerado
-# Forçar regeneração:
-docker-compose exec app rm /app/keys/*.pem
-docker-compose restart app
+# As chaves NÃO são geradas dentro do container: gere-as no host e recrie o container
+mkdir -p keys
+openssl genrsa -out keys/private.pem 2048
+openssl rsa -in keys/private.pem -pubout -out keys/public.pem
+docker-compose up -d --force-recreate app
 ```
 
 ### RabbitMQ - "Connection refused" ou "ACCESS_REFUSED"
 ```bash
-# Verificar credenciais no docker-compose.yml
-# Usuário: instantpay / Senha: instantpay / Vhost: instantpay
+# Verificar credenciais: usuário instantpay / vhost instantpay /
+# senha = valor de RABBITMQ_PASSWORD no .env
+cat .env
 
 # Ver logs
 docker-compose logs rabbitmq
 
 # Acessar management UI para diagnosticar
-# http://localhost:15672 (instantpay/instantpay)
+# http://localhost:15672 (instantpay / senha do .env)
 ```
 
 ### WireMock - "404 Not Found" no antifraude
@@ -386,7 +440,7 @@ export TESTCONTAINERS_RYUK_DISABLED=true
 - [ ] `curl http://localhost:8080/api/actuator/health` → `{"status":"UP"}`
 - [ ] Swagger UI carrega: http://localhost:8080/api/swagger-ui.html
 - [ ] MailHog UI carrega: http://localhost:8025
-- [ ] RabbitMQ Management: http://localhost:15672 (login: instantpay/instantpay)
+- [ ] RabbitMQ Management: http://localhost:15672 (login: instantpay / senha do `.env`)
 - [ ] WireMock Admin: http://localhost:8089/__admin
 - [ ] POST `/api/v1/users` cria usuário COMMON e MERCHANT
 - [ ] POST `/api/v1/auth/login` retorna JWT

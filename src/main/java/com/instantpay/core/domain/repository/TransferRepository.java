@@ -1,7 +1,6 @@
 package com.instantpay.core.domain.repository;
 
 import com.instantpay.core.domain.model.Transfer;
-import com.instantpay.core.domain.model.TransferStatus;
 
 import java.util.List;
 import java.util.Optional;
@@ -12,6 +11,11 @@ import java.util.UUID;
  *
  * <p>Define o contrato para persistência de transferências. A implementação
  * concreta fica na camada de infrastructure (JPA).
+ *
+ * <p><strong>Escopo de idempotência:</strong> a chave de idempotência pertence
+ * ao par (pagador, operação). Todas as consultas por chave exigem o pagador,
+ * de modo que uma chave usada por um cliente jamais exponha (nem bloqueie) o
+ * desfecho de uma operação de outro cliente.
  *
  * @author InstantPay Team
  * @since 1.0.0
@@ -29,37 +33,31 @@ public interface TransferRepository {
     Optional<Transfer> findById(UUID id);
 
     /**
-     * Busca transferência por chave de idempotência.
+     * Busca transferência pela chave de idempotência <strong>do pagador</strong>.
+     *
+     * @param payerUserId     usuário pagador (dono da chave)
+     * @param idempotencyKey  chave de idempotência
      */
-    Optional<Transfer> findByIdempotencyKey(String idempotencyKey);
+    Optional<Transfer> findByIdempotencyKey(UUID payerUserId, String idempotencyKey);
 
     /**
-     * Busca transferências por carteira do pagador.
+     * Busca transferência por ID, restrita às transferências em que o usuário
+     * participa (pagador ou recebedor).
      */
-    List<Transfer> findByPayerWalletId(UUID payerWalletId);
+    Optional<Transfer> findByIdForParticipant(UUID transferId, UUID userId);
 
     /**
-     * Busca transferências por carteira do recebedor.
+     * Lista as transferências em que o usuário participa (pagador ou recebedor),
+     * da mais recente para a mais antiga.
+     *
+     * @param userId usuário autenticado
+     * @param limit  quantidade máxima de itens
+     * @param offset deslocamento da paginação
      */
-    List<Transfer> findByPayeeWalletId(UUID payeeWalletId);
+    List<Transfer> findByParticipant(UUID userId, int limit, int offset);
 
     /**
-     * Busca transferências por status.
+     * Conta as transferências em que o usuário participa.
      */
-    List<Transfer> findByStatus(TransferStatus status);
-
-    /**
-     * Busca transferências por carteira e status.
-     */
-    List<Transfer> findByPayerWalletIdAndStatus(UUID payerWalletId, TransferStatus status);
-
-    /**
-     * Verifica se existe transferência com a chave de idempotência.
-     */
-    boolean existsByIdempotencyKey(String idempotencyKey);
-
-    /**
-     * Conta transferências por carteira do pagador.
-     */
-    long countByPayerWalletId(UUID payerWalletId);
+    long countByParticipant(UUID userId);
 }

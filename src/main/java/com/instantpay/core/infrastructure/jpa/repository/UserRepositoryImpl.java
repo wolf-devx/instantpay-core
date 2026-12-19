@@ -1,14 +1,12 @@
 package com.instantpay.core.infrastructure.jpa.repository;
 
 import com.instantpay.core.domain.model.User;
-import com.instantpay.core.domain.model.UserType;
 import com.instantpay.core.domain.repository.UserRepository;
 import com.instantpay.core.infrastructure.jpa.entity.UserEntity;
 import com.instantpay.core.infrastructure.jpa.mapper.UserMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -43,11 +41,6 @@ public class UserRepositoryImpl implements UserRepository {
     }
 
     @Override
-    public Optional<User> findByEmail(String email) {
-        return jpaRepository.findByEmail(email).map(mapper::toDomain);
-    }
-
-    @Override
     public boolean existsByDocument(String document) {
         return jpaRepository.existsByDocument(document);
     }
@@ -58,19 +51,7 @@ public class UserRepositoryImpl implements UserRepository {
     }
 
     @Override
-    public Optional<User> findByDocumentWithLock(String document) {
-        return jpaRepository.findByDocumentWithLock(document).map(mapper::toDomain);
-    }
-
-    @Override
     public Optional<User> findByIdWithLock(UUID id) {
         return jpaRepository.findByIdWithLock(id).map(mapper::toDomain);
-    }
-
-    @Override
-    public List<User> findByType(UserType type) {
-        return jpaRepository.findByType(type).stream()
-                .map(mapper::toDomain)
-                .toList();
     }
 }

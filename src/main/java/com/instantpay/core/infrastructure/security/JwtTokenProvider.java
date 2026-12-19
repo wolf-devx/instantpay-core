@@ -1,8 +1,6 @@
 package com.instantpay.core.infrastructure.security;
 
 import io.jsonwebtoken.*;
-import io.jsonwebtoken.io.Decoders;
-import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -10,11 +8,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Component;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.security.KeyFactory;
 import java.security.PrivateKey;
-import java.security.spec.PKCS8EncodedKeySpec;
 import java.time.Instant;
 import java.util.Date;
 import java.util.UUID;
@@ -116,66 +110,9 @@ public class JwtTokenProvider {
     }
 
     /**
-     * Delega validação para JwtVerifier.
-     */
-    public Jws<Claims> validateToken(String token) {
-        // Mantido para compatibilidade - delega para JwtVerifier
-        throw new UnsupportedOperationException("Use JwtVerifier for token validation");
-    }
-
-    /**
-     * Extrai ID do usuário do token (delega para JwtVerifier).
-     */
-    public UUID getUserIdFromToken(String token) {
-        throw new UnsupportedOperationException("Use JwtVerifier for token validation");
-    }
-
-    /**
-     * Extrai tipo do token (delega para JwtVerifier).
-     */
-    public String getTokenType(String token) {
-        throw new UnsupportedOperationException("Use JwtVerifier for token validation");
-    }
-
-    /**
-     * Verifica se token é de acesso (delega para JwtVerifier).
-     */
-    public boolean isAccessToken(String token) {
-        throw new UnsupportedOperationException("Use JwtVerifier for token validation");
-    }
-
-    /**
-     * Verifica se token é de refresh (delega para JwtVerifier).
-     */
-    public boolean isRefreshToken(String token) {
-        throw new UnsupportedOperationException("Use JwtVerifier for token validation");
-    }
-
-    /**
-     * Verifica se token está expirado (delega para JwtVerifier).
-     */
-    public boolean isTokenExpired(String token) {
-        throw new UnsupportedOperationException("Use JwtVerifier for token validation");
-    }
-
-    /**
      * Obtém tempo de expiração em segundos.
      */
     public long getAccessTokenExpirySeconds() {
         return properties.getAccessTokenExpirationMinutes() * 60L;
-    }
-
-    /**
-     * Obtém JTI do token (delega para JwtVerifier).
-     */
-    public String getJti(String token) {
-        throw new UnsupportedOperationException("Use JwtVerifier for token validation");
-    }
-
-    /**
-     * Obtém tempo restante de expiração (delega para JwtVerifier).
-     */
-    public long getRemainingTtlSeconds(String token) {
-        throw new UnsupportedOperationException("Use JwtVerifier for token validation");
     }
 }

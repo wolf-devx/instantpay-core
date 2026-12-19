@@ -6,9 +6,11 @@
 
 set -e
 
-KEYS_DIR="/app/keys"
-PRIVATE_KEY="$KEYS_DIR/private.pem"
-PUBLIC_KEY="$KEYS_DIR/public.pem"
+# Os caminhos vêm das mesmas variáveis de ambiente usadas pela aplicação
+# (app.jwt.private-key-path / app.jwt.public-key-path). No docker-compose as
+# chaves são montadas como Docker Secrets em /run/secrets/.
+PRIVATE_KEY="${APP_JWT_PRIVATE_KEY_PATH:-/app/keys/private.pem}"
+PUBLIC_KEY="${APP_JWT_PUBLIC_KEY_PATH:-/app/keys/public.pem}"
 
 # Função para log
 log_info() {
@@ -29,11 +31,12 @@ log_error() {
 
 # Verificar se chaves existem
 if [ -f "$PRIVATE_KEY" ] && [ -f "$PUBLIC_KEY" ]; then
-    log_info "Chaves RSA encontradas em $KEYS_DIR"
-    log_info "Private key: $(ls -la $PRIVATE_KEY)"
-    log_info "Public key: $(ls -la $PUBLIC_KEY)"
+    log_info "Chaves RSA encontradas"
+    log_info "Private key: $PRIVATE_KEY"
+    log_info "Public key: $PUBLIC_KEY"
 else
-    log_error "Chaves RSA NÃO encontradas em $KEYS_DIR"
+    log_error "Chaves RSA NÃO encontradas"
+    log_error "Esperado: private=$PRIVATE_KEY public=$PUBLIC_KEY"
     log_error "Em produção, as chaves devem ser montadas via Secret Manager / Kubernetes Secret / Docker Secret"
     log_error "Não geramos chaves automaticamente em produção por segurança"
     exit 1

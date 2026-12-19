@@ -68,18 +68,24 @@ public class WalletRepositoryImpl implements WalletRepository {
         return jpaRepository.findByUserId(userId).map(mapper::toDomain);
     }
 
+    /**
+     * Busca a carteira do usuário já bloqueada para escrita.
+     *
+     * <p>O lock é obtido pelo ID da carteira (não por join com {@code users}),
+     * de modo que apenas a linha de {@code wallets} seja bloqueada. Isso
+     * mantém a mesma ordem de aquisição de locks do fluxo de transferência
+     * (usuários primeiro, carteiras depois) e evita deadlock entre depósito
+     * e transferência concorrentes.
+     */
+    @Override
+    public Optional<Wallet> findByUserIdWithLock(UUID userId) {
+        return jpaRepository.findByUserId(userId)
+                .flatMap(wallet -> jpaRepository.findByIdWithLock(wallet.getId())
+                        .map(mapper::toDomain));
+    }
+
     @Override
     public Optional<Wallet> findByIdWithLock(UUID id) {
         return jpaRepository.findByIdWithLock(id).map(mapper::toDomain);
-    }
-
-    @Override
-    public Optional<Wallet> findByUserIdWithLock(UUID userId) {
-        return jpaRepository.findByUserIdWithLock(userId).map(mapper::toDomain);
-    }
-
-    @Override
-    public boolean existsByUserId(UUID userId) {
-        return jpaRepository.existsByUserId(userId);
     }
 }

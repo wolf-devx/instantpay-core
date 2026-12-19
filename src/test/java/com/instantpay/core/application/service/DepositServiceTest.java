@@ -6,6 +6,7 @@ import com.instantpay.core.application.port.in.DepositUseCase;
 import com.instantpay.core.domain.exception.InvalidAmountException;
 import com.instantpay.core.domain.exception.WalletNotFoundException;
 import com.instantpay.core.domain.model.Wallet;
+import com.instantpay.core.domain.repository.LedgerRepository;
 import com.instantpay.core.domain.repository.WalletRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -36,11 +37,14 @@ class DepositServiceTest {
     @Mock
     private WalletRepository walletRepository;
 
+    @Mock
+    private LedgerRepository ledgerRepository;
+
     private DepositService depositService;
 
     @BeforeEach
     void setUp() {
-        depositService = new DepositService(walletRepository);
+        depositService = new DepositService(walletRepository, ledgerRepository);
     }
 
     @Nested
@@ -55,8 +59,9 @@ class DepositServiceTest {
             Wallet wallet = new Wallet();
             wallet.setId(UUID.randomUUID());
             wallet.setBalance(new BigDecimal("100.00"));
-            when(walletRepository.findByUserId(userId)).thenReturn(Optional.of(wallet));
+            when(walletRepository.findByUserIdWithLock(userId)).thenReturn(Optional.of(wallet));
             when(walletRepository.save(any(Wallet.class))).thenAnswer(inv -> inv.getArgument(0));
+            when(ledgerRepository.append(any())).thenAnswer(inv -> inv.getArgument(0));
 
             DepositCommand command = new DepositCommand(new BigDecimal("50.00"), "Depósito teste");
 
@@ -68,6 +73,7 @@ class DepositServiceTest {
             assertThat(response.balance()).isEqualByComparingTo(new BigDecimal("150.00"));
             assertThat(wallet.getBalance()).isEqualByComparingTo(new BigDecimal("150.00"));
             verify(walletRepository).save(wallet);
+            verify(ledgerRepository).append(any());
         }
 
         @Test
@@ -78,8 +84,9 @@ class DepositServiceTest {
             Wallet wallet = new Wallet();
             wallet.setId(UUID.randomUUID());
             wallet.setBalance(BigDecimal.ZERO);
-            when(walletRepository.findByUserId(userId)).thenReturn(Optional.of(wallet));
+            when(walletRepository.findByUserIdWithLock(userId)).thenReturn(Optional.of(wallet));
             when(walletRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+            when(ledgerRepository.append(any())).thenAnswer(inv -> inv.getArgument(0));
 
             DepositCommand command = new DepositCommand(new BigDecimal("10.01"), "Depósito centavos");
 
@@ -89,6 +96,7 @@ class DepositServiceTest {
             // Then
             assertThat(response.balance()).isEqualByComparingTo(new BigDecimal("10.01"));
             assertThat(wallet.getBalance()).isEqualByComparingTo(new BigDecimal("10.01"));
+            verify(ledgerRepository).append(any());
         }
     }
 
@@ -134,7 +142,7 @@ class DepositServiceTest {
         void shouldThrowWhenWalletNotFound() {
             // Given
             UUID userId = UUID.randomUUID();
-            when(walletRepository.findByUserId(userId)).thenReturn(Optional.empty());
+            when(walletRepository.findByUserIdWithLock(userId)).thenReturn(Optional.empty());
             DepositCommand command = new DepositCommand(new BigDecimal("100.00"), "Teste");
 
             // When & Then

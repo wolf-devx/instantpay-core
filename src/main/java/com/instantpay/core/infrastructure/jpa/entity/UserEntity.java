@@ -1,5 +1,7 @@
 package com.instantpay.core.infrastructure.jpa.entity;
 
+import com.instantpay.core.domain.model.User;
+import com.instantpay.core.domain.model.UserRole;
 import com.instantpay.core.domain.model.UserType;
 import jakarta.persistence.*;
 import lombok.*;
@@ -54,6 +56,15 @@ public class UserEntity {
     @Column(name = "type", nullable = false, length = 20)
     private UserType type;
 
+    /**
+     * Papel administrativo do usuário. Independente do {@link UserType}, que
+     * descreve o tipo de cliente (pessoa física ou lojista).
+     */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "role", nullable = false, length = 20)
+    @Builder.Default
+    private UserRole role = UserRole.USER;
+
     @Column(name = "active", nullable = false)
     @Builder.Default
     private Boolean active = true;
@@ -68,4 +79,34 @@ public class UserEntity {
 
     @OneToOne(mappedBy = "user", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
     private WalletEntity wallet;
+
+    public User toDomain() {
+        User user = new User();
+        user.setId(this.id);
+        user.setDocument(this.document);
+        user.setEmail(this.email);
+        user.setFullName(this.fullName);
+        user.setPasswordHash(this.passwordHash);
+        user.setType(this.type);
+        user.setRole(this.role);
+        user.setActive(this.active);
+        user.setCreatedAt(this.createdAt);
+        user.setUpdatedAt(this.updatedAt);
+        return user;
+    }
+
+    public static UserEntity fromDomain(User user) {
+        UserEntity entity = new UserEntity();
+        entity.setId(user.getId());
+        entity.setDocument(user.getDocument());
+        entity.setEmail(user.getEmail());
+        entity.setFullName(user.getFullName());
+        entity.setPasswordHash(user.getPasswordHash());
+        entity.setType(user.getType());
+        entity.setRole(user.getRole());
+        entity.setActive(user.getActive());
+        entity.setCreatedAt(user.getCreatedAt());
+        entity.setUpdatedAt(user.getUpdatedAt());
+        return entity;
+    }
 }

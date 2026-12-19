@@ -37,10 +37,10 @@ graph TB
     subgraph "Infrastructure Layer<br/>🎯 Adapters: JPA, Security, Messaging, HTTP, Cache"
         JPA[JPA Entities + Repositories<br/>MapStruct Mappers]
         SEC[JWT RS256<br/>SecurityConfig<br/>JwtAuthenticationFilter]
-        MSG[RabbitMQ<br/>EventPublisher<br/>NotificationConsumer]
+        MSG[RabbitMQ<br/>OutboxService/OutboxPublisher<br/>EventPublisherImpl<br/>NotificationConsumer]
         HTTP[RestClient + WireMock<br/>AntifraudClient]
         CACHE[Redis<br/>IdempotencyService]
-        CONFIG[Spring Configs<br/>Profiles: local/docker/test]
+        CONFIG[Spring Configs<br/>Profiles: local/docker/test/unit-test]
     end
 
     CTRL --> UC1
@@ -54,6 +54,7 @@ graph TB
     UC4 --> HTTP
     UC4 --> CACHE
     UC4 --> MSG
+    UC1 --> MSG
     MSG --> RABBIT[RabbitMQ]
     HTTP --> WIREMOCK[WireMock Antifraude]
     CACHE --> REDIS[Redis]
@@ -71,32 +72,43 @@ sequenceDiagram
     participant IDEM as IdempotencyService (Redis)
     participant DB as PostgreSQL
     participant AF as AntifraudClient (WireMock)
+    participant OUT as Outbox (PostgreSQL)
+    participant POL as OutboxPublisher
     participant RMQ as RabbitMQ
     participant EMAIL as NotificationConsumer
 
     C->>API: POST /api/v1/transfers<br/>Authorization: Bearer JWT<br/>Idempotency-Key: UUID
-    API->>IDEM: checkAndStore(key)
-    alt Key exists (cached)
-        IDEM-->>API: TransferResponse cached
-        API-->>C: 200 OK (cached response)
-    else Key not found
+    API->>IDEM: tryReserve(key) (SET NX atômico)
+    alt Já concluída (cache)
+        IDEM-->>API: CachedSuccess
+        API-->>C: 200 OK (resposta cacheada)
+    else Já falhada (cache)
+        IDEM-->>API: CachedFailure
+        API-->>C: erro original replayado (RFC 7807)
+    else Em processamento (concorrente)
+        IDEM-->>API: InProgress
+        API-->>C: 409 Conflict + Retry-After: 1
+    else Reservada por esta requisição
         API->>DB: SELECT payer, payee<br/>PESSIMISTIC_WRITE<br/>ORDER BY wallet_id ASC
         API->>API: Validate business rules<br/>• MERCHANT cannot send<br/>• No self-transfer<br/>• Sufficient balance
         API->>AF: POST /api/v1/authorize<br/>CircuitBreaker + Retry (Resilience4j)
         alt Antifraud DENIED (>R$ 10.000)
             AF-->>API: {authorized: false, reason: HIGH_RISK...}
             API->>DB: Save transfer FAILED
-            API->>RMQ: Publish TransferFailedEvent
+            API->>OUT: INSERT TransferFailedEvent (mesma transação)
             API-->>C: 422 Unprocessable Entity (RFC 7807)
         else Antifraud APPROVED
             AF-->>API: {authorized: true, transactionId, riskScore}
             API->>DB: DEBIT payer + CREDIT payee<br/>@Transactional (atomic)
             API->>DB: Save transfer COMPLETED
-            API->>IDEM: storeResponse(key, response) TTL 24h
-            API->>RMQ: Publish TransferCompletedEvent<br/>@TransactionalEventListener(AFTER_COMMIT)
-            RMQ->>EMAIL: Consume event → Send email<br/>Retry exponential + DLQ
+            API->>OUT: INSERT TransferCompletedEvent (mesma transação)
+            API->>IDEM: storeResponse(key, token, response) após commit
             API-->>C: 200 OK TransferResponse
         end
+        Note over API,OUT: COMMIT da transação de negócio
+        POL->>OUT: claim (lock pessimista)
+        POL->>RMQ: Publish (publisher confirms)
+        RMQ->>EMAIL: Consume event → Send email<br/>Retry exponencial + DLQ
     end
 ```
 
@@ -108,7 +120,7 @@ sequenceDiagram
 
 | Entidade | Responsabilidades | Métodos de Domínio |
 |---|---|---|
-| `User` | Identidade, tipo (COMMON/MERCHANT), autenticação | `canSendTransfers()`, `canReceiveTransfers()`, `createCommonUser()`, `createMerchantUser()` |
+| `User` | Identidade, tipo (COMMON/MERCHANT), autenticação | `createCommonUser()`, `createMerchantUser()`, `deactivate()` |
 | `Wallet` | Saldo, versionamento otimista, concorrência | `credit()`, `debit()`, `hasSufficientBalance()` |
 | `Transfer` | Estado (PENDING→AUTHORIZED→COMPLETED/FAILED), idempotência | `markAuthorized()`, `markCompleted()`, `markFailed()` |
 
@@ -123,18 +135,19 @@ MerchantCannotSendException     // 403 Forbidden
 SelfTransferNotAllowedException // 400 Bad Request
 AntifraudRejectedException      // 422 + detalhes antifraude
 AntifraudTimeoutException       // 504 Gateway Timeout
-AntifraudUnavailableException   // 502 Bad Gateway
+AntifraudUnavailableException   // 503 Service Unavailable
 PayeeNotFoundException          // 404 Not Found
-IdempotencyKeyAlreadyExistsException // 200 OK + cached response
+IdempotencyConflictException    // 409 Conflict + Retry-After: 1
 ```
 
 ### Eventos de Domínio
 
 ```java
-// Publicados via ApplicationEventPublisher → RabbitMQ
-TransferCompletedEvent  // AFTER_COMMIT - sucesso
-TransferFailedEvent     // AFTER_COMMIT - falha
-UserCreatedEvent        // Imediato - boas-vindas
+// Gravados na outbox transacional (mesma transação de negócio)
+// e publicados no RabbitMQ depois do commit, pelo OutboxPublisher.
+TransferCompletedEvent  // destino: exchange instantpay.transfer.events / routing key transfer.completed
+TransferFailedEvent     // destino: exchange instantpay.transfer.events / routing key transfer.failed
+UserCreatedEvent        // destino: exchange instantpay.notification.events / routing key notification.email.send
 ```
 
 ---
@@ -155,17 +168,17 @@ UserRepository
 WalletRepository
 TransferRepository
 AntifraudClientPort      // WireMock
-EventPublisherPort       // RabbitMQ
+EventPublisherPort       // RabbitMQ (publicação pós-commit pela outbox)
 IdempotencyPort          // Redis
-NotificationPort         // Email (MailHog)
+OutboxPort               // Outbox transacional (tabela outbox_events)
 ```
 
 ### TransferUseCase - O Caso de Uso Mais Complexo
 
 ```java
-@Transactional
+@Transactional(noRollbackFor = {AntifraudRejectedException, AntifraudTimeoutException, AntifraudUnavailableException})
 public TransferResponse execute(TransferCommand cmd, String idemKey, UUID payerId) {
-    // 1. Idempotência (Redis)
+    // 1. Idempotência (Redis) - tryReserve / replay / conflito 409
     // 2. Buscar payer com lock (PESSIMISTIC_WRITE)
     // 3. Validar: MERCHANT block, active, self-transfer
     // 4. Buscar payee por documento
@@ -174,10 +187,10 @@ public TransferResponse execute(TransferCommand cmd, String idemKey, UUID payerI
     // 7. Validar saldo suficiente
     // 8. Criar Transfer PENDING
     // 9. Chamar Antifraud (CircuitBreaker + Retry)
-    // 10. Se DENIED → markFailed + publish event + throw
+    // 10. Se DENIED → markFailed + enqueue na outbox + throw (commit via noRollbackFor)
     // 11. Se APPROVED → debit + credit + markCompleted
-    // 12. Store idempotency response
-    // 13. Publish internal event for AFTER_COMMIT
+    // 12. Gravar desfecho da idempotência após o commit
+    // 13. Enfileirar o evento na outbox (mesma transação)
     // 14. Return response
 }
 ```
@@ -190,10 +203,10 @@ public TransferResponse execute(TransferCommand cmd, String idemKey, UUID payerI
 
 | Componente | Detalhes |
 |---|---|
-| **Flyway** | `V1__create_initial_schema.sql` - schema completo com constraints, indexes, triggers |
-| **Entities** | `UserEntity`, `WalletEntity`, `TransferEntity` (anotações JPA) |
+| **Flyway** | `V1__create_initial_schema.sql` (schema inicial), `V2__create_auth_sessions.sql` (`auth_sessions`/`refresh_tokens`), `V3__create_outbox_and_transfer_balances.sql` (`outbox_events` + saldos pós-transferência) |
+| **Entities** | `UserEntity`, `WalletEntity`, `TransferEntity`, `OutboxEventEntity` (anotações JPA) |
 | **Repositories** | Spring Data JPA + `@Lock(PESSIMISTIC_WRITE)` |
-| **Mappers** | MapStruct: `UserMapper`, `WalletMapper`, `TransferMapper` |
+| **Mappers** | MapStruct: `UserMapper`, `WalletMapper`, `TransferMapper`, `OutboxEventMapper` |
 
 ### Segurança (JWT RS256)
 
@@ -212,7 +225,7 @@ graph LR
     K --> L[SecurityContext]
 ```
 
-- **Chaves RSA**: Geradas automaticamente (`AutoKeyGenerator` + `docker-entrypoint.sh`)
+- **Chaves RSA**: geradas automaticamente por `AutoKeyGenerator` nos profiles `local`/`test`; no profile `docker` as chaves devem ser montadas via secrets e são validadas pelo `docker-entrypoint.sh`
 - **Algoritmo**: RS256 (assimetrico - mais seguro que HS256)
 - **Stateless**: Nenhuma sessão no servidor
 
@@ -229,7 +242,6 @@ graph TB
     subgraph "Queues"
         Q1[transfer.completed]
         Q2[notification.email.send]
-        RQ[notification.email.send.retry<br/>TTL 30s]
         DLQ1[transfer.completed.dlq]
         DLQ2[notification.email.send.dlq]
     end
@@ -237,16 +249,23 @@ graph TB
     EX1 -->|transfer.completed| Q1
     EX1 -->|transfer.failed| Q1
     EX2 -->|notification.email.send| Q2
-    EX2 -->|notification.email.send.retry| RQ
     DLX -->|transfer.completed.dlq| DLQ1
     DLX -->|notification.email.send.dlq| DLQ2
     
     Q1 -.->|x-dead-letter| DLX
     Q2 -.->|x-dead-letter| DLX
-    RQ -.->|x-dead-letter + TTL| EX2
 ```
 
-**Retry Policy (NotificationConsumer):**
+Não há fila intermediária de retry: o retry é feito pelo listener container do Spring AMQP
+(`spring.rabbitmq.listener.simple.retry`: 5 tentativas). Ao esgotar, o `RejectAndDontRequeueRecoverer`
+rejeita a mensagem sem requeue e o broker a encaminha para a DLQ da fila de origem.
+
+> Toda a topologia acima (exchanges, filas, bindings e DLQs) é **declarada em código** por
+> `RabbitMQConfig` (beans `Queue`/`Exchange`/`Binding` do Spring AMQP). Não há arquivo
+> `definitions.json` de provisionamento no repositório: o broker é configurado pelo Compose
+> (usuário/vhost) e a topologia é criada pela própria aplicação.
+
+**Retry Policy (listener container):**
 ```
 Attempt 1: immediate
 Attempt 2: 2s
@@ -256,23 +275,31 @@ Attempt 5: 16s
 → DLQ after max retries
 ```
 
+O `DeadLetterConsumer` consome as DLQs, registra log estruturado e incrementa a métrica
+Prometheus `instantpay.notifications.dlq.messages`.
+
 ### Cache (Redis - Idempotência)
 
 ```java
-// Chave: "idem:{uuid}" → Value: TransferResponse (JSON)
-// TTL: 24 horas (configurável)
+// Chave: "idem:{uuid}" → Value: {state, token|response|failure} (JSON)
+// TTL: 24 horas (configurável) para o desfecho; 5 min para a reserva PROCESSING
 public interface IdempotencyPort {
-    TransferResponse checkAndStore(String key);  // GET + SET if absent
-    void storeResponse(String key, TransferResponse response);  // SET with TTL
-    void remove(String key);
+    ReservationResult tryReserve(String key);                        // SET NX atômico
+    void storeResponse(String key, String token, TransferResponse r); // CAS por token
+    void storeFailure(String key, String token, Failure failure);     // CAS por token
+    void release(String key, String token);                           // CAS por token
 }
+// ReservationResult = Acquired | InProgress | CachedSuccess | CachedFailure
 ```
+
+Quando o cache expira, o fallback é o banco: `transfers.idempotency_key` é UNIQUE e a
+transferência persistida permite reconstruir a resposta original.
 
 ### HTTP Client (Antifraude - WireMock)
 
 ```java
-@RestClient
-@CircuitBreaker(name = "antifraud")
+// Instanciado por RestClientConfig (RestClient.Builder)
+@CircuitBreaker(name = "antifraud", fallbackMethod = "fallbackAuthorize")
 @Retry(name = "antifraud")
 public AntifraudResponse authorize(AntifraudRequest request) {
     // Timeout: 2s (configurável)
@@ -296,9 +323,9 @@ public AntifraudResponse authorize(AntifraudRequest request) {
 ### ADR-001: Redis para Idempotência
 **Status:** Accepted  
 **Contexto:** Transferências financeiras exigem garantia de exactly-once.  
-**Decisão:** Usar Redis com TTL 24h para armazenar `Idempotency-Key → TransferResponse`.  
+**Decisão:** Usar Redis com TTL 24h e reserva atômica (`SET NX`) para storing `Idempotency-Key → desfecho`, com token de reserva e compare-and-set (Lua) nas gravações, cache de sucesso **e** de falha, e fallback ao banco (`transfers.idempotency_key` UNIQUE) quando o cache expira.  
 **Alternativas:** PostgreSQL (mais lento, lock contention), Memória (não persiste entre restarts).  
-**Consequências:** Latência sub-ms, expiração automática, simples key-value.
+**Consequências:** Latência sub-ms, expiração automática, sem dupla execução concorrente (409 em `PROCESSING`).
 
 ### ADR-002: Ordenação de Locks por ID (Deadlock Prevention)
 **Status:** Accepted  
@@ -311,19 +338,19 @@ UUID secondId = walletId1.compareTo(walletId2) < 0 ? walletId2 : walletId1;
 ```
 **Consequências:** Eliminação matemática de deadlock circular, overhead negligível.
 
-### ADR-003: @TransactionalEventListener (After-Commit Events)
-**Status:** Accepted  
-**Contexto:** Publicar evento no RabbitMQ **após** commit garante consistência.  
-**Decisão:** Usar `@TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)` para eventos de transferência.  
-**Alternativas:** Publicar dentro da transação (risco de evento fantasma se rollback), Outbox table (mais complexo).  
-**Consequências:** Evento só publicado se transação commitar, simples e nativo do Spring.
+### ADR-003: Outbox Transacional com Publisher Confirms
+**Status:** Accepted (substitui a antiga decisão de `@TransactionalEventListener`)  
+**Contexto:** Publicar evento no RabbitMQ **após** o commit evita evento fantasma, mas `@TransactionalEventListener` perde o evento se o broker estiver fora do ar no momento da publicação.  
+**Decisão:** Gravar o evento na tabela `outbox_events` dentro da transação de negócio (`Propagation.MANDATORY`) e publicar depois do commit por um poller agendado (`OutboxPublisher`), com claim por lock pessimista, publisher confirms e backoff exponencial até `app.outbox.max-attempts`.  
+**Alternativas:** Publicar dentro da transação (risco de evento fantasma se rollback), `@TransactionalEventListener` (perde eventos se o broker estiver indisponível).  
+**Consequências:** Eventos nunca perdidos nem publicados antes do commit; broker indisponível não afeta a transação de negócio.
 
-### ADR-004: RabbitMQ com DLQ + Retry Exponencial
+### ADR-004: RabbitMQ com DLQ + Retry Exponencial (listener container)
 **Status:** Accepted  
 **Contexto:** Notificações de e-mail podem falhar temporariamente (MailHog down, rede).  
-**Decisão:** Queue principal → Retry Queue (TTL 30s) → DLQ após 5 tentativas.  
+**Decisão:** Retry no listener container do Spring AMQP (`spring.rabbitmq.listener.simple.retry`, 5 tentativas). Ao esgotar, o `RejectAndDontRequeueRecoverer` rejeita a mensagem sem requeue e o broker a encaminha para a DLQ da fila de origem. Não há fila de retry intermediária.  
 **Backoff:** 2s → 4s → 8s → 16s → 32s (exponencial).  
-**Consequências:** Resiliência automática, DLQ permite inspeção/reprocessamento manual.
+**Consequências:** Resiliência automática; o `DeadLetterConsumer` registra log estruturado e a métrica `instantpay.notifications.dlq.messages` a partir da DLQ.
 
 ### ADR-005: RFC 7807 (Problem Details) para Erros
 **Status:** Accepted  
@@ -343,14 +370,14 @@ UUID secondId = walletId1.compareTo(walletId2) < 0 ? walletId2 : walletId1;
 
 ### ADR-006: JWT RS256 com Chaves RSA Auto-Geradas
 **Status:** Accepted  
-**Contexto:** Projeto open source deve rodar "plug-and-play" sem configuração manual.  
-**Decisão:** `AutoKeyGenerator` (profile local/docker) + `docker-entrypoint.sh` geram chaves RSA 2048 bits automaticamente se não existirem.  
-**Consequências:** Zero configuração manual, chaves incluídas no container, seguro para dev/test.
+**Contexto:** Projeto open source deve rodar "plug-and-play" sem configuração manual em desenvolvimento.  
+**Decisão:** `AutoKeyGenerator` gera chaves RSA 2048 bits automaticamente nos profiles `local`/`test`; no profile `docker` as chaves devem ser montadas via secrets e o `docker-entrypoint.sh` apenas as valida (falha de inicialização se ausentes ou inválidas).  
+**Consequências:** Zero configuração manual em dev/test; em produção as chaves ficam sob controle do orquestrador.
 
 ### ADR-007: Virtual Threads (Java 21) para I/O Bound
 **Status:** Accepted  
-**Contexto:** Operações assíncronas (e-mail, HTTP antifraude) beneficiam-se de threads leves.  
-**Decisão:** `@Async("virtualThreadExecutor")` + `Executors.newVirtualThreadPerTaskExecutor()` + `spring.threads.virtual.enabled=true`.  
+**Contexto:** Operações de I/O (HTTP antifraude, e-mail) beneficiam-se de threads leves.  
+**Decisão:** `spring.threads.virtual.enabled=true` (application.yml) — habilita Virtual Threads no Tomcat e no executor de tarefas do Spring Boot. Não há `@Async` no projeto: o e-mail é enviado de forma **síncrona** dentro da thread do listener RabbitMQ, para que a exceção de envio dispare o retry/DLQ.  
 **Consequências:** Escalabilidade massiva para I/O, sem pool de threads fixo.
 
 ---

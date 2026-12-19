@@ -13,6 +13,10 @@ public class AntifraudTimeoutException extends DomainException {
                 String.format("Timeout ao consultar antifraude (%d ms)", timeoutMs));
     }
 
+    public AntifraudTimeoutException(String message) {
+        super("ANTIFRAUD_TIMEOUT", message);
+    }
+
     public AntifraudTimeoutException(Throwable cause) {
         super("ANTIFRAUD_TIMEOUT", "Timeout ao consultar antifraude", cause);
     }

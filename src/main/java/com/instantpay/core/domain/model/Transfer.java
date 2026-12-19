@@ -1,10 +1,8 @@
 package com.instantpay.core.domain.model;
 
-import jakarta.persistence.*;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotNull;
 import lombok.*;
-import org.hibernate.annotations.CreationTimestamp;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -16,18 +14,13 @@ import java.util.UUID;
  * <p>Representa uma transferência instantânea entre duas carteiras.
  * Status seguem máquina de estados: PENDING -> AUTHORIZED -> COMPLETED | FAILED
  *
+ * <p>Classe de domínio pura: <strong>não</strong> possui anotações JPA. O
+ * mapeamento para o banco fica em
+ * {@code infrastructure.jpa.entity.TransferEntity}.
+ *
  * @author InstantPay Team
  * @since 1.0.0
  */
-@Entity
-@Table(name = "transfers",
-       indexes = {
-           @Index(name = "idx_transfers_payer_wallet", columnList = "payer_wallet_id"),
-           @Index(name = "idx_transfers_payee_wallet", columnList = "payee_wallet_id"),
-           @Index(name = "idx_transfers_status", columnList = "status"),
-           @Index(name = "idx_transfers_idempotency_key", columnList = "idempotency_key", unique = true),
-           @Index(name = "idx_transfers_created_at", columnList = "created_at")
-       })
 @Getter
 @Setter
 @NoArgsConstructor(access = AccessLevel.PUBLIC)
@@ -36,56 +29,68 @@ import java.util.UUID;
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
 public class Transfer {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
-    @Column(name = "id", nullable = false, updatable = false)
+    /**
+     * Limite do texto persistido em {@code failure_reason}
+     * (coluna {@code VARCHAR(500)}).
+     */
+    public static final int MAX_FAILURE_REASON_LENGTH = 500;
+
     @EqualsAndHashCode.Include
     private UUID id;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "payer_wallet_id", nullable = false,
-                foreignKey = @ForeignKey(name = "fk_transfers_payer_wallet"))
     @ToString.Exclude
     private Wallet payerWallet;
 
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "payee_wallet_id", nullable = false,
-                foreignKey = @ForeignKey(name = "fk_transfers_payee_wallet"))
     @ToString.Exclude
     private Wallet payeeWallet;
 
     @NotNull
     @DecimalMin(value = "0.01", inclusive = true, message = "Valor mínimo de transferência é R$ 0,01")
-    @Column(name = "amount", nullable = false, precision = 19, scale = 2)
     private BigDecimal amount;
 
-    @Column(name = "description", length = 500)
     private String description;
 
-    @Column(name = "idempotency_key", nullable = false, unique = true, length = 36)
     private String idempotencyKey;
 
-    @Enumerated(EnumType.STRING)
-    @Column(name = "status", nullable = false, length = 20)
     private TransferStatus status = TransferStatus.PENDING;
 
-    @Column(name = "antifraud_transaction_id", length = 36)
     private String antifraudTransactionId;
 
-    @Column(name = "antifraud_reason", length = 100)
     private String antifraudReason;
 
-    @Column(name = "antifraud_risk_score")
     private Integer antifraudRiskScore;
 
-    @Column(name = "failure_reason", length = 500)
+    /**
+     * Texto legível da falha. Nunca contém payload bruto de terceiros:
+     * truncate no limite da coluna para garantir que a persistência nunca
+     * falhe por estouro de tamanho.
+     */
     private String failureReason;
 
-    @CreationTimestamp
-    @Column(name = "created_at", nullable = false, updatable = false)
+    /**
+     * Código estruturado da falha (ex.: {@code ANTIFRAUD_REJECTED},
+     * {@code ANTIFRAUD_TIMEOUT}, {@code ANTIFRAUD_UNAVAILABLE}).
+     *
+     * <p>Permite reconstruir o desfecho no replay de idempotência sem depender
+     * de parsing do texto de {@link #failureReason}.
+     */
+    private String failureCode;
+
+    /**
+     * Saldo do pagador após a transferência.
+     *
+     * <p>Persistido para reconstruir exatamente a mesma resposta quando o cache
+     * de idempotência expirar (fallback ao banco).
+     */
+    private BigDecimal payerBalanceAfter;
+
+    /**
+     * Saldo do recebedor após a transferência.
+     */
+    private BigDecimal payeeBalanceAfter;
+
     private Instant createdAt;
 
-    @Column(name = "completed_at")
     private Instant completedAt;
 
     // ==========================================
@@ -137,29 +142,39 @@ public class Transfer {
     }
 
     /**
-     * Marca transferência como falhada.
+     * Marca transferência como falhada, sem código estruturado.
      */
     public void markFailed(String reason) {
+        markFailed(null, reason);
+    }
+
+    /**
+     * Marca transferência como falhada com código estruturado.
+     *
+     * <p>O texto é truncado no limite da coluna: mesmo que uma dependência
+     * externa devolva um payload extenso, a persistência da falha nunca falha
+     * por estouro de tamanho.
+     *
+     * @param failureCode código estruturado da falha (pode ser {@code null})
+     * @param reason      texto legível da falha
+     */
+    public void markFailed(String failureCode, String reason) {
         if (this.status == TransferStatus.COMPLETED) {
             throw new IllegalStateException("Transferência completada não pode ser marcada como falhada");
         }
         this.status = TransferStatus.FAILED;
-        this.failureReason = reason;
+        this.failureCode = failureCode;
+        this.failureReason = truncate(reason);
         this.completedAt = Instant.now();
     }
 
-    /**
-     * Verifica se a transferência está em estado final.
-     */
-    public boolean isFinalState() {
-        return status == TransferStatus.COMPLETED || status == TransferStatus.FAILED;
-    }
-
-    /**
-     * Verifica se a transferência pode ser processada.
-     */
-    public boolean canBeProcessed() {
-        return status == TransferStatus.PENDING || status == TransferStatus.AUTHORIZED;
+    private static String truncate(String value) {
+        if (value == null) {
+            return null;
+        }
+        return value.length() <= MAX_FAILURE_REASON_LENGTH
+                ? value
+                : value.substring(0, MAX_FAILURE_REASON_LENGTH);
     }
 
     // ==========================================
@@ -197,7 +212,16 @@ public class Transfer {
     public void setAntifraudRiskScore(Integer antifraudRiskScore) { this.antifraudRiskScore = antifraudRiskScore; }
 
     public String getFailureReason() { return failureReason; }
-    public void setFailureReason(String failureReason) { this.failureReason = failureReason; }
+    public void setFailureReason(String failureReason) { this.failureReason = truncate(failureReason); }
+
+    public String getFailureCode() { return failureCode; }
+    public void setFailureCode(String failureCode) { this.failureCode = failureCode; }
+
+    public BigDecimal getPayerBalanceAfter() { return payerBalanceAfter; }
+    public void setPayerBalanceAfter(BigDecimal payerBalanceAfter) { this.payerBalanceAfter = payerBalanceAfter; }
+
+    public BigDecimal getPayeeBalanceAfter() { return payeeBalanceAfter; }
+    public void setPayeeBalanceAfter(BigDecimal payeeBalanceAfter) { this.payeeBalanceAfter = payeeBalanceAfter; }
 
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }

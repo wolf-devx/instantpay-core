@@ -17,7 +17,6 @@ public class TransferProperties {
 
     private BigDecimal maxAmount = new BigDecimal("100000.00");
     private BigDecimal minAmount = new BigDecimal("0.01");
-    private boolean merchantCanSend = false;
 
     public BigDecimal getMaxAmount() {
         return maxAmount;
@@ -33,13 +32,5 @@ public class TransferProperties {
 
     public void setMinAmount(BigDecimal minAmount) {
         this.minAmount = minAmount;
-    }
-
-    public boolean isMerchantCanSend() {
-        return merchantCanSend;
-    }
-
-    public void setMerchantCanSend(boolean merchantCanSend) {
-        this.merchantCanSend = merchantCanSend;
     }
 }

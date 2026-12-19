@@ -1,22 +1,13 @@
 package com.instantpay.core;
 
-import io.github.resilience4j.circuitbreaker.CircuitBreaker;
-import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry;
-import io.github.resilience4j.retry.Retry;
-import io.github.resilience4j.retry.RetryRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.event.EventListener;
-import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
-
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 /**
  * Classe principal da aplicação InstantPay Core.
@@ -34,7 +25,6 @@ import java.util.concurrent.Executors;
  * @since 1.0.0
  */
 @SpringBootApplication
-@EnableAsync
 @EnableScheduling
 @EnableTransactionManagement
 public class InstantPayCoreApplication {
@@ -60,27 +50,15 @@ public class InstantPayCoreApplication {
         log.info("╚══════════════════════════════════════════════════════════════╝");
     }
 
-    /**
-     * Executor para operações assíncronas com Virtual Threads (Java 21+).
-     */
-    @Bean(name = "virtualThreadExecutor")
-    public ExecutorService virtualThreadExecutor() {
-        return Executors.newVirtualThreadPerTaskExecutor();
-    }
-
-    /**
-     * Registry de Circuit Breakers para monitoramento via Actuator.
-     */
-    @Bean
-    public CircuitBreakerRegistry circuitBreakerRegistry() {
-        return CircuitBreakerRegistry.ofDefaults();
-    }
-
-    /**
-     * Registry de Retries para monitoramento via Actuator.
-     */
-    @Bean
-    public RetryRegistry retryRegistry() {
-        return RetryRegistry.ofDefaults();
-    }
+    // NOTA: Removidos os beans CircuitBreakerRegistry.ofDefaults() e
+    // RetryRegistry.ofDefaults() daqui. Eles sobrescreviam os registries do
+    // auto-configuration do Resilience4j e faziam com que as instâncias
+    // configuradas em application.yml (ex.: "antifraud") fossem ignoradas.
+    //
+    // NOTA: as Virtual Threads são habilitadas por
+    // "spring.threads.virtual.enabled=true" (application.yml), que faz o
+    // Tomcat e o executor de tarefas do Spring usarem threads virtuais.
+    // Não há "@Async" no projeto: o e-mail é enviado de forma síncrona
+    // dentro da thread do listener RabbitMQ, para que a exceção de envio
+    // dispare o retry/DLQ.
 }

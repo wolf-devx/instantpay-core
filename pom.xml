@@ -99,10 +99,6 @@
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-mail</artifactId>
         </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-cache</artifactId>
-        </dependency>
 
         <!-- Database -->
         <dependency>
@@ -118,21 +114,11 @@
             <groupId>org.flywaydb</groupId>
             <artifactId>flyway-database-postgresql</artifactId>
         </dependency>
-        <!-- Hibernate Core (for @Version annotation) - versão gerenciada pelo Spring Boot BOM -->
-        <dependency>
-            <groupId>org.hibernate</groupId>
-            <artifactId>hibernate-core</artifactId>
-            <version>6.5.2.Final</version>
-        </dependency>
 
         <!-- Redis -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-data-redis</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>io.lettuce</groupId>
-            <artifactId>lettuce-core</artifactId>
         </dependency>
 
         <!-- Security - JWT -->
@@ -154,18 +140,10 @@
             <scope>runtime</scope>
         </dependency>
 
-        <!-- Resilience4j - Circuit Breaker, Retry, Rate Limiter -->
+        <!-- Resilience4j - Circuit Breaker e Retry -->
         <dependency>
             <groupId>io.github.resilience4j</groupId>
             <artifactId>resilience4j-spring-boot3</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>io.github.resilience4j</groupId>
-            <artifactId>resilience4j-retry</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>io.github.resilience4j</groupId>
-            <artifactId>resilience4j-circuitbreaker</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -201,17 +179,13 @@
         </dependency>
 
         <!-- Utilities -->
-        <dependency>
-            <groupId>org.apache.commons</groupId>
-            <artifactId>commons-lang3</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>com.google.guava</groupId>
-            <artifactId>guava</artifactId>
-            <version>33.2.1-jre</version>
-        </dependency>
 
         <!-- Testing -->
+        <!--
+            O WireMock é executado como container (wiremock/wiremock:3.5.4) nos
+            testes de integração e como serviço no docker-compose; por isso não
+            há dependência da biblioteca Java org.wiremock:wiremock.
+        -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-test</artifactId>
@@ -242,6 +216,17 @@
             <artifactId>rabbitmq</artifactId>
             <scope>test</scope>
         </dependency>
+        <!--
+            H2 único (escopo runtime): disponível nos testes (runtime também está
+            no classpath de test) e em execução local/unit-test com o profile local.
+            Declarar H2 duas vezes (test + runtime) gerava o warning do Maven
+            "must be unique: com.h2database:h2:jar -> duplicate declaration".
+        -->
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>runtime</scope>
+        </dependency>
         <dependency>
             <groupId>org.mockito</groupId>
             <artifactId>mockito-core</artifactId>
@@ -255,12 +240,6 @@
         <dependency>
             <groupId>org.assertj</groupId>
             <artifactId>assertj-core</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.wiremock</groupId>
-            <artifactId>wiremock</artifactId>
-            <version>3.5.4</version>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -356,6 +335,13 @@
                 <version>3.2.5</version>
                 <configuration>
                     <useModulePath>false</useModulePath>
+                    <!--
+                        O spring-boot-maven-plugin:repackage substitui o artifact do
+                        projeto pelo fat jar (classes em BOOT-INF/classes). Sem esta
+                        configuração o failsafe usaria o jar e o Spring Boot não
+                        encontraria a @SpringBootConfiguration nos testes de integração.
+                    -->
+                    <classesDirectory>${project.build.outputDirectory}</classesDirectory>
                     <includes>
                         <include>**/*IntegrationTest.java</include>
                     </includes>

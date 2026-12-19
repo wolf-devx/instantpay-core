@@ -1,7 +1,7 @@
 package com.instantpay.core.infrastructure.jpa.repository;
 
-import com.instantpay.core.domain.model.TransferStatus;
 import com.instantpay.core.infrastructure.jpa.entity.TransferEntity;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -20,19 +20,50 @@ import java.util.UUID;
 @Repository
 public interface TransferJpaRepository extends JpaRepository<TransferEntity, UUID> {
 
-    Optional<TransferEntity> findByIdempotencyKey(String idempotencyKey);
+    /**
+     * Busca a transferência pela chave de idempotência <strong>do pagador</strong>.
+     *
+     * <p>O filtro por pagador é o que impede que a chave de um cliente revele
+     * ou bloqueie a operação de outro cliente.
+     */
+    @Query("""
+            SELECT t FROM TransferEntity t
+            WHERE t.payerWallet.user.id = :payerUserId
+              AND t.idempotencyKey = :idempotencyKey
+            """)
+    Optional<TransferEntity> findByPayerUserIdAndIdempotencyKey(
+            @Param("payerUserId") UUID payerUserId,
+            @Param("idempotencyKey") String idempotencyKey);
 
-    List<TransferEntity> findByPayerWalletId(UUID payerWalletId);
+    /**
+     * Busca transferência por ID, restrita às transferências em que o usuário
+     * participa (pagador ou recebedor).
+     */
+    @Query("""
+            SELECT t FROM TransferEntity t
+            WHERE t.id = :transferId
+              AND (t.payerWallet.user.id = :userId OR t.payeeWallet.user.id = :userId)
+            """)
+    Optional<TransferEntity> findByIdForParticipant(
+            @Param("transferId") UUID transferId,
+            @Param("userId") UUID userId);
 
-    List<TransferEntity> findByPayeeWalletId(UUID payeeWalletId);
+    /**
+     * Transferências em que o usuário participa (pagador ou recebedor).
+     */
+    @Query("""
+            SELECT t FROM TransferEntity t
+            WHERE t.payerWallet.user.id = :userId OR t.payeeWallet.user.id = :userId
+            ORDER BY t.createdAt DESC, t.id DESC
+            """)
+    List<TransferEntity> findByParticipant(@Param("userId") UUID userId, Pageable pageable);
 
-    List<TransferEntity> findByStatus(TransferStatus status);
-
-    @Query("SELECT t FROM TransferEntity t WHERE t.payerWallet.id = :payerWalletId AND t.status = :status")
-    List<TransferEntity> findByPayerWalletIdAndStatus(@Param("payerWalletId") UUID payerWalletId,
-                                                       @Param("status") TransferStatus status);
-
-    boolean existsByIdempotencyKey(String idempotencyKey);
-
-    long countByPayerWalletId(UUID payerWalletId);
+    /**
+     * Quantidade de transferências em que o usuário participa.
+     */
+    @Query("""
+            SELECT COUNT(t) FROM TransferEntity t
+            WHERE t.payerWallet.user.id = :userId OR t.payeeWallet.user.id = :userId
+            """)
+    long countByParticipant(@Param("userId") UUID userId);
 }

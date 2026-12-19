@@ -9,12 +9,11 @@ spring:
   # ==========================================
   # Profiles
   # ==========================================
+  # Profiles disponiveis: local, docker, test, unit-test
+  # (application-local.yml / application-docker.yml / application-test.yml /
+  #  application-unit-test.yml)
   profiles:
     active: ${SPRING_PROFILES_ACTIVE:local}
-    groups:
-      docker: "docker,database,messaging,cache,security,docs"
-      local: "local,database,messaging,cache,security,docs"
-      test: "test,database,messaging,cache,security"
 
   # ==========================================
   # Database - PostgreSQL + Flyway
@@ -61,12 +60,9 @@ spring:
       password: ${SPRING_DATA_REDIS_PASSWORD:}
       database: 0
       timeout: 2000ms
+      # Sem commons-pool2 no classpath, o Lettuce usa conexões compartilhadas
+      # (sem pool). "lettuce.pool" só teria efeito com essa dependência.
       lettuce:
-        pool:
-          max-active: 20
-          max-idle: 10
-          min-idle: 5
-          max-wait: 2000ms
         shutdown-timeout: 100ms
 
   # ==========================================
@@ -79,6 +75,10 @@ spring:
     password: ${SPRING_RABBITMQ_PASSWORD:instantpay}
     virtual-host: ${SPRING_RABBITMQ_VIRTUAL_HOST:instantpay}
     connection-timeout: 10000ms
+    # Publisher confirms: a outbox só marca o evento como publicado após o
+    # ack do broker (e falha se a mensagem voltar por falta de binding).
+    publisher-confirm-type: correlated
+    publisher-returns: true
     listener:
       simple:
         concurrency: 3
@@ -87,10 +87,10 @@ spring:
         default-requeue-rejected: false
         retry:
           enabled: true
-          initial-interval: 5000ms
+          initial-interval: 2000ms
           multiplier: 2.0
-          max-interval: 60000ms
-          max-attempts: 3
+          max-interval: 32000ms
+          max-attempts: 5
 
   # ==========================================
   # Mail - MailHog
@@ -109,26 +109,6 @@ spring:
           connectiontimeout: 5000
           timeout: 5000
           writetimeout: 5000
-
-  # ==========================================
-  # Cache Configuration
-  # ==========================================
-  cache:
-    type: redis
-    redis:
-      time-to-live: 86400000 # 24h
-      key-prefix: "instantpay:"
-      use-key-prefix: true
-      cache-null-values: false
-
-  # ==========================================
-  # Servlet / Web
-  # ==========================================
-  servlet:
-    multipart:
-      enabled: true
-      max-file-size: 10MB
-      max-request-size: 10MB
 
   # ==========================================
   # Jackson
@@ -187,7 +167,7 @@ management:
       base-path: /api/actuator
   endpoint:
     health:
-      show-details: always
+      show-details: when-authorized
       probes:
         enabled: true
     prometheus:
@@ -284,20 +264,11 @@ logging:
 # ==========================================
 app:
   # Antifraude (WireMock)
+  # O path "/api/v1/authorize" é fixo no AntifraudClient; a resiliência
+  # (Circuit Breaker / Retry) é configurada no bloco "resilience4j" abaixo.
   antifraud:
     base-url: ${APP_ANTIFRAUD_BASE_URL:http://localhost:8089}
     timeout-ms: ${APP_ANTIFRAUD_TIMEOUT_MS:2000}
-    endpoint: /api/v1/authorize
-    circuit-breaker:
-      register-health-indicator: true
-      sliding-window-size: 10
-      minimum-number-of-calls: 5
-      permitted-number-of-calls-in-half-open-state: 3
-      automatic-transition-from-open-to-half-open-enabled: true
-      wait-duration-in-open-state: 30000
-      failure-rate-threshold: 50
-      slow-call-rate-threshold: 100
-      slow-call-duration-threshold: 5000ms
 
   # JWT Security
   jwt:
@@ -307,30 +278,75 @@ app:
     audience: instantpay-client
     access-token-expiration-minutes: 60
     refresh-token-expiration-days: 30
+    clock-skew-seconds: 60
 
   # Idempotência
   idempotency:
-    header-name: Idempotency-Key
     ttl-hours: 24
+    # TTL da reserva em estado PROCESSING (chave reservada por uma requisição)
+    processing-ttl-minutes: 5
     key-prefix: "idem:"
+
+  # Outbox transacional
+  # Eventos de domínio são gravados na outbox dentro da transação de negócio
+  # e publicados no broker depois do commit (garante entrega sem publicação
+  # dentro da transação).
+  outbox:
+    enabled: true
+    poll-interval-ms: 1000
+    batch-size: 50
+    max-attempts: 10
+    backoff-initial-ms: 1000
+    backoff-max-ms: 60000
+    lock-timeout-ms: 60000
+
+  # Notificações
+  notification:
+    # Deduplicação de e-mails (entrega at-least-once no broker)
+    dedup-ttl-hours: 24
+
+  # RabbitMQ
+  rabbitmq:
+    # Consumer das DLQs (log estruturado + métrica Prometheus)
+    dlq-consumer-enabled: true
+    # Timeout de espera pelo ack do broker na publicação da outbox
+    publisher-confirm-timeout-ms: 5000
 
   # Transfer Limits
   transfer:
     max-amount: 100000.00
     min-amount: 0.01
-    merchant-can-send: false
 
   # Email
   email:
     from: noreply@instantpay.local
-    base-url: http://localhost:8080
-    templates-path: classpath:mail-templates/
+
+  # Rate Limiting
+  rate-limit:
+    enabled: true
+    key-prefix: "ratelimit:"
+    rules:
+      login:
+        limit: 20
+        window-seconds: 60
+      login-document:
+        limit: 10
+        window-seconds: 300
+      registration:
+        limit: 10
+        window-seconds: 3600
+      transfer:
+        limit: 60
+        window-seconds: 60
 
 # ==========================================
-# Resilience4j - Circuit Breaker, Retry, Rate Limiter
+# Resilience4j - Circuit Breaker e Retry
 # ==========================================
 resilience4j:
   circuitbreaker:
+    # CircuitBreaker externo ao Retry: cada chamada lógica conta como 1 registro
+    # no circuit breaker (os retries acontecem dentro dele).
+    circuit-breaker-aspect-order: 1
     instances:
       antifraud:
         registerHealthIndicator: true
@@ -343,10 +359,10 @@ resilience4j:
         slowCallRateThreshold: 100
         slowCallDurationThreshold: 5s
         recordExceptions:
-          - java.io.IOException
-          - java.util.concurrent.TimeoutException
-          - org.springframework.web.client.ResourceAccessException
+          - com.instantpay.core.domain.exception.AntifraudTimeoutException
+          - com.instantpay.core.domain.exception.AntifraudUnavailableException
   retry:
+    retry-aspect-order: 2
     instances:
       antifraud:
         maxAttempts: 3
@@ -355,21 +371,5 @@ resilience4j:
         exponentialBackoffMultiplier: 2
         maxWaitDuration: 5s
         retryExceptions:
-          - java.io.IOException
-          - java.util.concurrent.TimeoutException
-          - org.springframework.web.client.ResourceAccessException
-      notification:
-        maxAttempts: 5
-        waitDuration: 2s
-        enableExponentialBackoff: true
-        exponentialBackoffMultiplier: 2
-        maxWaitDuration: 60s
-        retryExceptions:
-          - jakarta.mail.MessagingException
-          - org.springframework.mail.MailException
-  ratelimiter:
-    instances:
-      transfer:
-        limitForPeriod: 100
-        limitRefreshPeriod: 60s
-        timeoutDuration: 1s
+          - com.instantpay.core.domain.exception.AntifraudTimeoutException
+          - com.instantpay.core.domain.exception.AntifraudUnavailableException

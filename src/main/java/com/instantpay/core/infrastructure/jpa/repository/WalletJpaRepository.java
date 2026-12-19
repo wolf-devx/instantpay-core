@@ -23,13 +23,7 @@ public interface WalletJpaRepository extends JpaRepository<WalletEntity, UUID> {
 
     Optional<WalletEntity> findByUserId(UUID userId);
 
-    boolean existsByUserId(UUID userId);
-
     @Lock(PESSIMISTIC_WRITE)
     @Query("SELECT w FROM WalletEntity w WHERE w.id = :id")
     Optional<WalletEntity> findByIdWithLock(@Param("id") UUID id);
-
-    @Lock(PESSIMISTIC_WRITE)
-    @Query("SELECT w FROM WalletEntity w WHERE w.user.id = :userId")
-    Optional<WalletEntity> findByUserIdWithLock(@Param("userId") UUID userId);
 }

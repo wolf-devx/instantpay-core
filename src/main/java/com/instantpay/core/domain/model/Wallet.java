@@ -1,11 +1,8 @@
 package com.instantpay.core.domain.model;
 
-import jakarta.persistence.*;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotNull;
 import lombok.*;
-import org.hibernate.annotations.CreationTimestamp;
-import org.hibernate.annotations.UpdateTimestamp;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -15,18 +12,18 @@ import java.util.UUID;
  * Entidade de domínio Wallet (Carteira Digital).
  *
  * <p>Cada usuário possui exatamente uma carteira. O saldo é controlado com
- * versionamento otimista (@Version) para prevenir race conditions em transferências
- * simultâneas. Operações de débito/crédito devem usar Pessimistic Locking
- * ({@link LockModeType#PESSIMISTIC_WRITE}) quando necessário.
+ * versionamento otimista ({@code @Version} na entidade de infraestrutura) e
+ * operações de débito/crédito <strong>devem</strong> usar lock pessimista
+ * ({@code PESSIMISTIC_WRITE}) na camada de infraestrutura, para evitar
+ * atualizações perdidas em operações concorrentes.
+ *
+ * <p>Classe de domínio pura: <strong>não</strong> possui anotações JPA. O
+ * mapeamento para o banco fica em
+ * {@code infrastructure.jpa.entity.WalletEntity}.
  *
  * @author InstantPay Team
  * @since 1.0.0
  */
-@Entity
-@Table(name = "wallets",
-       indexes = {
-           @Index(name = "idx_wallets_user_id", columnList = "user_id", unique = true)
-       })
 @Getter
 @Setter
 @NoArgsConstructor(access = AccessLevel.PUBLIC)
@@ -35,33 +32,24 @@ import java.util.UUID;
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
 public class Wallet {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
-    @Column(name = "id", nullable = false, updatable = false)
     @EqualsAndHashCode.Include
     private UUID id;
 
-    @OneToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "user_id", nullable = false, unique = true,
-                foreignKey = @ForeignKey(name = "fk_wallets_user"))
     @ToString.Exclude
     private User user;
 
     @NotNull
     @DecimalMin(value = "0.00", inclusive = true, message = "Saldo não pode ser negativo")
-    @Column(name = "balance", nullable = false, precision = 19, scale = 2)
     private BigDecimal balance = BigDecimal.ZERO;
 
-    @Version
-    @Column(name = "version", nullable = false)
+    /**
+     * Versão do registro (controle de concorrência otimista). Espelha a coluna
+     * {@code version} gerenciada pela camada de infraestrutura.
+     */
     private Long version = 0L;
 
-    @CreationTimestamp
-    @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
-    @UpdateTimestamp
-    @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
     // ==========================================
@@ -115,13 +103,6 @@ public class Wallet {
      */
     public boolean hasSufficientBalance(BigDecimal amount) {
         return amount != null && this.balance.compareTo(amount) >= 0;
-    }
-
-    /**
-     * Retorna o saldo atual formatado.
-     */
-    public String getFormattedBalance() {
-        return String.format("%.2f", balance);
     }
 
     private void validatePositiveAmount(BigDecimal amount, String operation) {

@@ -43,16 +43,4 @@ public enum TransferStatus {
     public String getDescription() {
         return description;
     }
-
-    public boolean isFinalState() {
-        return this == COMPLETED || this == FAILED;
-    }
-
-    public boolean isPending() {
-        return this == PENDING;
-    }
-
-    public boolean isAuthorized() {
-        return this == AUTHORIZED;
-    }
 }

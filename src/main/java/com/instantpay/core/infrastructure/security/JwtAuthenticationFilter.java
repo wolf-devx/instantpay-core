@@ -38,7 +38,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     private static final String AUTHORIZATION_HEADER = "Authorization";
     private static final String BEARER_PREFIX = "Bearer ";
 
-    private final JwtTokenProvider jwtTokenProvider;
+    private final JwtVerifier jwtVerifier;
     private final UserDetailsService userDetailsService;
 
     @Override
@@ -50,8 +50,8 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         try {
             String token = extractToken(request);
 
-            if (token != null && jwtTokenProvider.isAccessToken(token)) {
-                UUID userId = jwtTokenProvider.getUserIdFromToken(token);
+            if (token != null && jwtVerifier.isAccessToken(token)) {
+                UUID userId = jwtVerifier.getUserIdFromToken(token);
 
                 // Carregar UserDetails para verificar se usuário existe e está ativo
                 UserDetails userDetails = userDetailsService.loadUserByUsername(userId.toString());

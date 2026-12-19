@@ -1,11 +1,11 @@
 package com.instantpay.core.infrastructure.jpa.repository;
 
 import com.instantpay.core.domain.model.Transfer;
-import com.instantpay.core.domain.model.TransferStatus;
 import com.instantpay.core.domain.repository.TransferRepository;
 import com.instantpay.core.infrastructure.jpa.entity.TransferEntity;
 import com.instantpay.core.infrastructure.jpa.mapper.TransferMapper;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Repository;
 
 import java.util.List;
@@ -38,45 +38,26 @@ public class TransferRepositoryImpl implements TransferRepository {
     }
 
     @Override
-    public Optional<Transfer> findByIdempotencyKey(String idempotencyKey) {
-        return jpaRepository.findByIdempotencyKey(idempotencyKey).map(mapper::toDomain);
+    public Optional<Transfer> findByIdempotencyKey(UUID payerUserId, String idempotencyKey) {
+        return jpaRepository.findByPayerUserIdAndIdempotencyKey(payerUserId, idempotencyKey)
+                .map(mapper::toDomain);
     }
 
     @Override
-    public List<Transfer> findByPayerWalletId(UUID payerWalletId) {
-        return jpaRepository.findByPayerWalletId(payerWalletId).stream()
+    public Optional<Transfer> findByIdForParticipant(UUID transferId, UUID userId) {
+        return jpaRepository.findByIdForParticipant(transferId, userId).map(mapper::toDomain);
+    }
+
+    @Override
+    public List<Transfer> findByParticipant(UUID userId, int limit, int offset) {
+        return jpaRepository.findByParticipant(userId, PageRequest.of(Math.max(offset, 0), Math.max(limit, 1)))
+                .stream()
                 .map(mapper::toDomain)
                 .toList();
     }
 
     @Override
-    public List<Transfer> findByPayeeWalletId(UUID payeeWalletId) {
-        return jpaRepository.findByPayeeWalletId(payeeWalletId).stream()
-                .map(mapper::toDomain)
-                .toList();
-    }
-
-    @Override
-    public List<Transfer> findByStatus(TransferStatus status) {
-        return jpaRepository.findByStatus(status).stream()
-                .map(mapper::toDomain)
-                .toList();
-    }
-
-    @Override
-    public List<Transfer> findByPayerWalletIdAndStatus(UUID payerWalletId, TransferStatus status) {
-        return jpaRepository.findByPayerWalletIdAndStatus(payerWalletId, status).stream()
-                .map(mapper::toDomain)
-                .toList();
-    }
-
-    @Override
-    public boolean existsByIdempotencyKey(String idempotencyKey) {
-        return jpaRepository.existsByIdempotencyKey(idempotencyKey);
-    }
-
-    @Override
-    public long countByPayerWalletId(UUID payerWalletId) {
-        return jpaRepository.countByPayerWalletId(payerWalletId);
+    public long countByParticipant(UUID userId) {
+        return jpaRepository.countByParticipant(userId);
     }
 }

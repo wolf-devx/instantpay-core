@@ -1,0 +1,62 @@
+# ==========================================
+# Configuração para Testes Unitários (H2 em memória)
+# ==========================================
+
+spring:
+  config:
+    activate:
+      on-profile: unit-test
+
+  datasource:
+    url: jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+    hikari:
+      maximum-pool-size: 5
+
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    show-sql: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.H2Dialect
+        format_sql: false
+
+  flyway:
+    enabled: false
+
+  data:
+    redis:
+      host: localhost
+      port: 6379
+
+  rabbitmq:
+    host: localhost
+    port: 5672
+    virtual-host: /
+    username: guest
+    password: guest
+    # Testes unitários não precisam de broker: os listeners ficam desligados
+    # para que o contexto suba mesmo com um RabbitMQ local em execução
+    # (credenciais diferentes causariam ACCESS_REFUSED fatal no startup).
+    listener:
+      simple:
+        auto-startup: false
+
+  mail:
+    host: localhost
+    port: 1025
+
+app:
+  antifraud:
+    base-url: http://localhost:8089
+    timeout-ms: 1000
+  jwt:
+    private-key-path: keys/private.pem
+    public-key-path: keys/public.pem
+  idempotency:
+    ttl-hours: 1
+  rate-limit:
+    enabled: false

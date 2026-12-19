@@ -21,6 +21,7 @@ public class JwtProperties {
     private String audience = "instantpay-client";
     private int accessTokenExpirationMinutes = 60;
     private int refreshTokenExpirationDays = 30;
+    private int clockSkewSeconds = 60;
 
     public Path getPrivateKeyPath() {
         return privateKeyPath;
@@ -68,5 +69,13 @@ public class JwtProperties {
 
     public void setRefreshTokenExpirationDays(int refreshTokenExpirationDays) {
         this.refreshTokenExpirationDays = refreshTokenExpirationDays;
+    }
+
+    public int getClockSkewSeconds() {
+        return clockSkewSeconds;
+    }
+
+    public void setClockSkewSeconds(int clockSkewSeconds) {
+        this.clockSkewSeconds = clockSkewSeconds;
     }
 }

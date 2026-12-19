@@ -7,6 +7,7 @@ import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -181,22 +182,22 @@ public class GlobalExceptionHandler {
                 ex.getMessage(), request, traceId);
     }
 
-    @ExceptionHandler(IdempotencyKeyAlreadyExistsException.class)
-    public ResponseEntity<ErrorResponse> handleIdempotencyKeyExists(
-            IdempotencyKeyAlreadyExistsException ex, HttpServletRequest request) {
+    @ExceptionHandler(IdempotencyConflictException.class)
+    public ResponseEntity<ErrorResponse> handleIdempotencyConflict(
+            IdempotencyConflictException ex, HttpServletRequest request) {
         String traceId = getTraceId(request);
-        log.info("Idempotency key already processed: {} - traceId: {}", ex.getMessage(), traceId);
-        // Retornar a resposta anterior com status 200 (conforme padrão de idempotência)
-        return ResponseEntity.ok()
-                .header("Idempotency-Key", request.getHeader("Idempotency-Key"))
-                .body(ErrorResponse.of(
-                        BASE_ERROR_URI + "idempotency-key-exists",
-                        "Idempotency Key Already Processed",
-                        200,
-                        "Requisição já processada anteriormente",
-                        request.getRequestURI(),
-                        traceId
-                ));
+        log.info("Idempotency request still in progress: {} - traceId: {}", ex.getMessage(), traceId);
+        ErrorResponse body = ErrorResponse.of(
+                BASE_ERROR_URI + "idempotency-conflict",
+                "Idempotency Key In Progress",
+                HttpStatus.CONFLICT.value(),
+                "Requisição com a mesma Idempotency-Key ainda está em processamento",
+                request.getRequestURI(),
+                traceId
+        );
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .header("Retry-After", "1")
+                .body(body);
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
@@ -260,18 +261,99 @@ public class GlobalExceptionHandler {
         log.error("Data integrity violation: {}", ex.getMessage(), ex);
 
         String message = "Violação de integridade de dados";
+        HttpStatus status = HttpStatus.CONFLICT;
+
         if (ex.getMessage() != null && ex.getMessage().contains("uk_users_document")) {
             message = "Documento já cadastrado";
         } else if (ex.getMessage() != null && ex.getMessage().contains("uk_users_email")) {
             message = "E-mail já cadastrado";
-        } else if (ex.getMessage() != null && ex.getMessage().contains("uk_transfers_idempotency_key")) {
+        } else if (ex.getMessage() != null
+                && (ex.getMessage().contains("uk_transfers_idempotency_key")
+                || ex.getMessage().contains("uk_transfers_payer_idempotency"))) {
             message = "Chave de idempotência já utilizada";
         } else if (ex.getMessage() != null && ex.getMessage().contains("chk_transfers_different_wallets")) {
             message = "Não é permitido transferir para a mesma carteira";
+        } else if (isStringTruncation(ex)) {
+            // SQLState 22001: valor maior que o previsto para a coluna.
+            // A entrada do cliente já é validada na borda, portanto trata-se de
+            // falha interna de mapeamento — não de conflito de estado.
+            message = "Dados enviados excedem o limite suportado";
+            status = HttpStatus.UNPROCESSABLE_ENTITY;
         }
 
-        return buildResponse(HttpStatus.CONFLICT, "data-integrity-violation",
+        return buildResponse(status, "data-integrity-violation",
                 "Data Integrity Violation", message, request, traceId);
+    }
+
+    /**
+     * Verifica se a violação corresponde a truncamento de string
+     * (SQLState {@code 22001}).
+     */
+    private boolean isStringTruncation(DataIntegrityViolationException ex) {
+        Throwable cause = ex.getCause();
+        while (cause != null) {
+            if (cause instanceof java.sql.SQLException sqlEx) {
+                return "22001".equals(sqlEx.getSQLState());
+            }
+            cause = cause.getCause();
+        }
+        return false;
+    }
+
+    /**
+     * Conflito de concorrência otimista: outra transação alterou o registro
+     * entre a leitura e a gravação. Deve ser tratado com nova tentativa, e
+     * nunca como erro interno genérico.
+     */
+    @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
+    public ResponseEntity<ErrorResponse> handleOptimisticLocking(
+            ObjectOptimisticLockingFailureException ex, HttpServletRequest request) {
+        String traceId = getTraceId(request);
+        log.warn("Optimistic lock conflict - traceId: {}", traceId);
+        return buildResponse(HttpStatus.CONFLICT, "concurrent-update", "Concurrent Update",
+                "O recurso foi atualizado por outra requisição. Repita a operação.",
+                request, traceId);
+    }
+
+    @ExceptionHandler(TransferNotFoundException.class)
+    public ResponseEntity<ErrorResponse> handleTransferNotFound(
+            TransferNotFoundException ex, HttpServletRequest request) {
+        String traceId = getTraceId(request);
+        log.warn("Transfer not found: {} - traceId: {}", ex.getMessage(), traceId);
+        return buildResponse(HttpStatus.NOT_FOUND, "transfer-not-found", "Transfer Not Found",
+                ex.getMessage(), request, traceId);
+    }
+
+    /**
+     * Limite de requisições excedido (rate limiting).
+     */
+    @ExceptionHandler(RateLimitExceededException.class)
+    public ResponseEntity<ErrorResponse> handleRateLimitExceeded(
+            RateLimitExceededException ex, HttpServletRequest request) {
+        String traceId = getTraceId(request);
+        log.warn("Rate limit exceeded - traceId: {}", traceId);
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header("Retry-After", String.valueOf(ex.getRetryAfterSeconds()))
+                .body(ErrorResponse.of(
+                        BASE_ERROR_URI + "rate-limit-exceeded",
+                        "Too Many Requests",
+                        HttpStatus.TOO_MANY_REQUESTS.value(),
+                        ex.getMessage(),
+                        request.getRequestURI(),
+                        traceId
+                ));
+    }
+
+    /**
+     * Chave de idempotência ausente ou inválida.
+     */
+    @ExceptionHandler(InvalidIdempotencyKeyException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidIdempotencyKey(
+            InvalidIdempotencyKeyException ex, HttpServletRequest request) {
+        String traceId = getTraceId(request);
+        log.warn("Invalid idempotency key - traceId: {}", traceId);
+        return buildResponse(HttpStatus.BAD_REQUEST, "invalid-idempotency-key",
+                "Invalid Idempotency Key", ex.getMessage(), request, traceId);
     }
 
     @ExceptionHandler(AccessDeniedException.class)

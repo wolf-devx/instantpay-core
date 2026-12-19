@@ -1,34 +1,28 @@
 package com.instantpay.core.domain.model;
 
-import jakarta.persistence.*;
 import lombok.*;
-import org.hibernate.annotations.CreationTimestamp;
-import org.hibernate.annotations.UpdateTimestamp;
 
-import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 
 /**
  * Entidade de domínio User (Usuário).
  *
- * <p>Representa um usuário do sistema, seja pessoa física (COMMON) ou jurídica (MERCHANT).
- * Possui uma carteira (Wallet) associada automaticamente na criação.
+ * <p>Representa um usuário do sistema, seja pessoa física (COMMON) ou jurídica
+ * (MERCHANT). Possui uma carteira (Wallet) associada automaticamente na criação.
+ *
+ * <p>Classe de domínio pura: <strong>não</strong> possui anotações JPA. O
+ * mapeamento para o banco fica em
+ * {@code infrastructure.jpa.entity.UserEntity}, e a conversão entre as duas
+ * representações é feita por {@code UserMapper}. Isso garante que o domínio
+ * nunca seja administrado pelo Hibernate e evita mapeamentos duplicados para a
+ * mesma tabela.
  *
  * @author InstantPay Team
  * @since 1.0.0
  */
-@Entity
-@Table(name = "users",
-       uniqueConstraints = {
-           @UniqueConstraint(name = "uk_users_document", columnNames = "document"),
-           @UniqueConstraint(name = "uk_users_email", columnNames = "email")
-       },
-       indexes = {
-           @Index(name = "idx_users_document", columnList = "document"),
-           @Index(name = "idx_users_email", columnList = "email"),
-           @Index(name = "idx_users_type", columnList = "type")
-       })
 @Getter
 @Setter
 @NoArgsConstructor(access = AccessLevel.PUBLIC)
@@ -37,43 +31,43 @@ import java.util.UUID;
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
 public class User {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.UUID)
-    @Column(name = "id", nullable = false, updatable = false)
     @EqualsAndHashCode.Include
     private UUID id;
 
-    @Column(name = "document", nullable = false, length = 14)
     private String document; // CPF (11 dígitos) ou CNPJ (14 dígitos) - apenas números
 
-    @Column(name = "email", nullable = false, length = 255)
     private String email;
 
-    @Column(name = "full_name", nullable = false, length = 255)
     private String fullName;
 
-    @Column(name = "password_hash", nullable = false, length = 255)
+    @ToString.Exclude
     private String passwordHash;
 
-    @Enumerated(EnumType.STRING)
-    @Column(name = "type", nullable = false, length = 20)
     private UserType type;
 
-    @Column(name = "active", nullable = false)
+    /**
+     * Papel administrativo do usuário. Separa Concerns de negócio
+     * ({@link UserType}) de operação ({@link UserRole}).
+     */
+    private UserRole role = UserRole.USER;
+
     private Boolean active = true;
 
-    @CreationTimestamp
-    @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
-    @UpdateTimestamp
-    @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
-    // Relacionamento com Wallet (One-to-One)
-    @OneToOne(mappedBy = "user", cascade = CascadeType.ALL, orphanRemoval = true, fetch = FetchType.LAZY)
+    /**
+     * Carteira do usuário (relacionamento 1:1).
+     */
     @ToString.Exclude
     private Wallet wallet;
+
+    /**
+     * Sessões de autenticação do usuário.
+     */
+    @ToString.Exclude
+    private List<AuthSession> authSessions = new ArrayList<>();
 
     // ==========================================
     // Getters e Setters explícitos
@@ -97,6 +91,9 @@ public class User {
     public UserType getType() { return type; }
     public void setType(UserType type) { this.type = type; }
 
+    public UserRole getRole() { return role; }
+    public void setRole(UserRole role) { this.role = role; }
+
     public Boolean getActive() { return active; }
     public void setActive(Boolean active) { this.active = active; }
 
@@ -108,6 +105,9 @@ public class User {
 
     public Wallet getWallet() { return wallet; }
     public void setWallet(Wallet wallet) { this.wallet = wallet; }
+
+    public List<AuthSession> getAuthSessions() { return authSessions; }
+    public void setAuthSessions(List<AuthSession> authSessions) { this.authSessions = authSessions; }
 
     // ==========================================
     // Factory Methods
@@ -123,6 +123,7 @@ public class User {
         user.setFullName(fullName);
         user.setPasswordHash(passwordHash);
         user.setType(UserType.COMMON);
+        user.setRole(UserRole.USER);
         user.setActive(true);
         return user;
     }
@@ -137,6 +138,7 @@ public class User {
         user.setFullName(fullName);
         user.setPasswordHash(passwordHash);
         user.setType(UserType.MERCHANT);
+        user.setRole(UserRole.USER);
         user.setActive(true);
         return user;
     }
@@ -146,20 +148,6 @@ public class User {
     // ==========================================
 
     /**
-     * Verifica se o usuário pode enviar transferências.
-     */
-    public boolean canSendTransfers() {
-        return active && type.canSendTransfers();
-    }
-
-    /**
-     * Verifica se o usuário pode receber transferências.
-     */
-    public boolean canReceiveTransfers() {
-        return active && type.canReceiveTransfers();
-    }
-
-    /**
      * Desativa o usuário (soft delete).
      */
     public void deactivate() {
@@ -167,23 +155,16 @@ public class User {
     }
 
     /**
-     * Atualiza o hash da senha.
+     * Verifica se o usuário possui papel administrativo.
      */
-    public void updatePasswordHash(String newPasswordHash) {
-        this.passwordHash = newPasswordHash;
+    public boolean isAdmin() {
+        return this.role == UserRole.ADMIN;
     }
 
     /**
-     * Verifica se o documento é CPF (11 dígitos).
+     * Promove o usuário ao papel administrativo.
      */
-    public boolean isCpf() {
-        return document != null && document.length() == 11;
-    }
-
-    /**
-     * Verifica se o documento é CNPJ (14 dígitos).
-     */
-    public boolean isCnpj() {
-        return document != null && document.length() == 14;
+    public void grantAdminRole() {
+        this.role = UserRole.ADMIN;
     }
 }

@@ -42,10 +42,22 @@ public class UserDetailsServiceImpl implements UserDetailsService {
     }
 
     private UserDetails buildUserDetails(User user) {
+        // Autoridades: papel de negócio (COMMON/MERCHANT) + papel administrativo
+        // (USER/ADMIN). O papel administrativo é independente do tipo do
+        // cliente: sem ele, nenhum endpoint administrativo (ex.: Prometheus)
+        // seria acessível a qualquer usuário do sistema.
+        var authorities = new java.util.ArrayList<org.springframework.security.core.GrantedAuthority>();
+        authorities.add(new org.springframework.security.core.authority.SimpleGrantedAuthority(
+                "ROLE_" + user.getType().name()));
+        authorities.add(new org.springframework.security.core.authority.SimpleGrantedAuthority(
+                "ROLE_" + (user.getRole() == null
+                        ? com.instantpay.core.domain.model.UserRole.USER
+                        : user.getRole()).name()));
+
         return org.springframework.security.core.userdetails.User
                 .withUsername(user.getId().toString())
                 .password(user.getPasswordHash())
-                .authorities("ROLE_" + user.getType().name())
+                .authorities(authorities)
                 .accountExpired(false)
                 .accountLocked(!user.getActive())
                 .credentialsExpired(false)
